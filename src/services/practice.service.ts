@@ -612,11 +612,12 @@ export class PracticeService {
     if (sessionStudentId !== studentId.toString()) throw new AppError('Forbidden', 403);
     if (session.status === 'active') throw new AppError('Cannot request explanation while exam is in progress', 400);
 
-    // IDOR Check: Ensure the answer actually belongs to this exact session (match answer ID or question ID)
+    // IDOR Check: Ensure the answer actually belongs to this exact session (match answer ID, question ID, or submission ID)
     const answer = session.questionsServed.find((q: any) =>
       q._id?.toString() === answerId ||
       q.questionId?._id?.toString() === answerId ||
-      q.questionId?.toString() === answerId
+      q.questionId?.toString() === answerId ||
+      (q as any).submissionId === answerId
     );
     if (!answer) throw new AppError('Answer not found in this session', 404);
 
