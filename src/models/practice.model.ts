@@ -26,7 +26,7 @@ const PracticeAnswerSchema = new Schema(
     writtenAnswer: { type: String }, // For theory
     subPartAnswers: [SubPartAnswerSchema], // For multi-part theory questions
     correct: { type: Boolean }, // Optional, might be pending
-    gradingStatus: { type: String, enum: ['PENDING', 'GRADED', 'FAILED'], default: 'GRADED' },
+    gradingStatus: { type: String, enum: ['PENDING', 'GRADED', 'FAILED', 'SKIPPED'], default: 'PENDING' },
     ratingApplied: { type: Boolean, default: false },
     score: { type: Number },
     feedback: { type: String },

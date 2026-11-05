@@ -196,13 +196,13 @@ export const processExamJob = async (job: Job | any) => {
       session.trustScore = practiceService.calculateTrustScore(session.antiCheatEvents);
     }
 
-    // Ensure any unanswered questions are marked GRADED and not correct
+    // Mark served-but-unanswered items as SKIPPED so they are NOT rated as wrong
     for (const q of session.questionsServed) {
       const hasSubPartAnswers = Array.isArray(q.subPartAnswers) && q.subPartAnswers.some((sp: any) => sp.writtenAnswer?.trim().length > 0);
       if (!q.selectedAnswer && !q.writtenAnswer && !hasSubPartAnswers && q.gradingStatus === 'PENDING') {
-        q.gradingStatus = 'GRADED';
-        q.correct = false;
-        q.score = 0;
+        q.gradingStatus = 'SKIPPED';
+        q.correct = undefined;
+        q.score = undefined;
       }
     }
 
@@ -324,10 +324,18 @@ export const processExamJob = async (job: Job | any) => {
     // Save session item states
     await session.save();
 
-    // Check if ALL items in questionsServed are GRADED
-    const allGraded = session.questionsServed.every((q: any) => q.gradingStatus === 'GRADED');
+    // Mark served-but-unanswered items (e.g. from early legacy session truncation) as SKIPPED
+    for (const q of session.questionsServed) {
+      if (q.selectedAnswer === undefined && q.writtenAnswer === undefined && q.gradingStatus === 'PENDING') {
+        q.gradingStatus = 'SKIPPED';
+      }
+    }
+    await session.save();
 
-    if (!allGraded) {
+    // Check if all items are resolved (either GRADED or SKIPPED)
+    const allResolved = session.questionsServed.every((q: any) => q.gradingStatus === 'GRADED' || q.gradingStatus === 'SKIPPED');
+
+    if (!allResolved) {
       // Session stays PENDING_GRADING; release dedup key so requeue can run
       await connection.del(jobDedupKey);
       return {
@@ -337,9 +345,11 @@ export const processExamJob = async (job: Job | any) => {
     }
 
     // All items resolved! Finalize once via guarded findOneAndUpdate on status
+    // Score denominator is questions answered (or served if all answered), NOT pre-allocated totalQuestions
     const correctAnswersCount = session.questionsServed.filter((q: any) => q.correct === true).length;
-    const totalQuestions = session.totalQuestions || session.questionsServed.length;
-    const finalScore = totalQuestions > 0 ? (correctAnswersCount / totalQuestions) * 100 : 0;
+    const answeredCount = session.questionsServed.filter((q: any) => q.selectedAnswer !== undefined || q.writtenAnswer !== undefined).length;
+    const denominator = answeredCount > 0 ? answeredCount : (session.questionsServed.length || 1);
+    const finalScore = denominator > 0 ? (correctAnswersCount / denominator) * 100 : 0;
 
     const finalTrustScore = practiceService.calculateTrustScore(session.antiCheatEvents || []);
 

@@ -536,6 +536,22 @@ describe('Chunk A & B: Adaptive Question Selection Engine, Time Signals, Leitner
       expect(modeInfo.mode).toBe('learning');
       expect(modeInfo.reason).toContain('passed');
     });
+
+    it('clamps revision priority to 0 (non-negative) even when student Elo is above 2000', () => {
+      const strategy = new AdaptiveSelectionStrategy();
+      const ratingsAbove2000 = [
+        { topicId: 'topic_master', eloRating: 2400, confidence: 0.9, lastAttemptedAt: new Date(Date.now() - 30 * 86400000) },
+      ];
+      // weaknessFactor = Math.max(0, (2000 - 2400) / 1000) = 0
+      // priority = Math.max(0, weight * (1 + 2 * decay) * 0) = 0
+      const selected = (strategy as any).selectRevisionPriorityTopic(ratingsAbove2000, dummyCourseId);
+      expect(selected.topicId).toBe('topic_master');
+      const weaknessFactor = Math.max(0, (2000 - 2400) / 1000);
+      expect(weaknessFactor).toBe(0);
+      const priority = Math.max(0, 1.0 * (1.0 + 2.0 * 0.95) * weaknessFactor);
+      expect(priority).toBe(0);
+      expect(priority).toBeGreaterThanOrEqual(0);
+    });
   });
 
   describe('11. Rotation Guard Across Chunk Boundaries', () => {

@@ -23,7 +23,7 @@ export interface IPracticeAnswer {
   writtenAnswer?: string; // For THEORY (combined or fallback)
   subPartAnswers?: ISubPartAnswer[]; // Structured multi-part answers
   correct?: boolean | null; // Optional, pending theory questions might not have it yet
-  gradingStatus: 'PENDING' | 'GRADED' | 'FAILED';
+  gradingStatus: 'PENDING' | 'GRADED' | 'FAILED' | 'SKIPPED';
   ratingApplied?: boolean;
   score?: number | null; // 0-1 score for theory questions
   feedback?: string; // AI grader feedback

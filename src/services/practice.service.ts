@@ -581,7 +581,7 @@ export class PracticeService {
    * - Re-runs adaptive selection for the next chunk using live sitting answers (miss-streak, rotation)
    */
   async submitChunkAnswers(studentId: string, sessionId: string, data: SubmitBatchAnswersDTO) {
-    const session = await practiceRepository.findById(sessionId);
+    let session: any = await practiceRepository.findById(sessionId);
     if (!session) {
       throw new AppError('Session not found', 404);
     }
@@ -619,8 +619,59 @@ export class PracticeService {
       throw new AppError('Current chunk has already been submitted', 400);
     }
 
-    // Verify each submitted answer matches an unanswered question in the active chunk and has valid timeTaken (if not a recovery retry)
-    if (!isRetryOfLastChunk) {
+    // Atomic Recovery Path: A replayed submit IGNORES submitted answer values and returns the stored chunk
+    if (isRetryOfLastChunk) {
+      const freshDoc: any = await practiceRepository.findById(sessionId);
+      if (!freshDoc) throw new AppError('Session not found', 404);
+
+      const pendingItems = (freshDoc.questionsServed || []).filter(
+        (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
+      );
+
+      // Case R1: Next chunk was already generated and stored by a previous run or concurrent worker
+      if (pendingItems.length > 0) {
+        return {
+          session: sanitizeSessionForClient(freshDoc),
+          nextQuestions: sanitizeNextQuestions(pendingItems),
+          isCompleted: false,
+        };
+      }
+
+      // Case R2: Session was already completed
+      if (freshDoc.questionsServed.length >= freshDoc.totalQuestions) {
+        return {
+          session: sanitizeSessionForClient(freshDoc),
+          nextQuestions: [],
+          isCompleted: true,
+        };
+      }
+
+      // Case R3: Next chunk was NOT generated (previous selection threw).
+      // Guard concurrent recovery retries with atomic CAS on chunkSequence so two retries cannot append two chunks!
+      const currentRecoverySeq = freshDoc.chunkSequence || 0;
+      const recoveryCAS = await PracticeSession.findOneAndUpdate(
+        { _id: sessionId, status: 'active', chunkSequence: currentRecoverySeq },
+        { $inc: { chunkSequence: 1 } },
+        { returnDocument: 'after' }
+      );
+
+      if (!recoveryCAS) {
+        // Lost CAS to a concurrent recovery worker. Re-read fresh session with winner's appended chunk.
+        const winnerDoc: any = await PracticeSession.findById(sessionId);
+        const winnerPending = (winnerDoc?.questionsServed || []).filter(
+          (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
+        );
+        return {
+          session: sanitizeSessionForClient(winnerDoc),
+          nextQuestions: sanitizeNextQuestions(winnerPending),
+          isCompleted: winnerPending.length === 0 && (winnerDoc?.questionsServed?.length || 0) >= (winnerDoc?.totalQuestions || 0),
+        };
+      }
+
+      // Winner of recovery CAS: updates session reference and proceeds to step 2 to select and append next chunk
+      session = recoveryCAS;
+    } else {
+      // Normal path: verify each submitted answer matches an unanswered question in active chunk and validate timeTaken
       const uncompletedIds = new Set(
         uncompletedServed.map((q: any) => (q.questionId?._id || q.questionId).toString())
       );
@@ -643,15 +694,13 @@ export class PracticeService {
       if (!casLock) {
         throw new AppError('Concurrent chunk submission detected or chunk already processed', 409);
       }
-    }
 
-    const questionIds = data.answers.map((a) => a.questionId);
-    const questions = await questionRepository.findManyByIds(questionIds);
-    const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
+      const questionIds = data.answers.map((a) => a.questionId);
+      const questions = await questionRepository.findManyByIds(questionIds);
+      const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
 
-    // 1. Process and record submitted chunk answers (only if not already processed on retry)
-    if (!isRetryOfLastChunk) {
-      // Step 1a: Record answers, evaluate time signals, and mark items GRADED atomically first
+      // 1. Process and record submitted chunk answers
+      // Step 1a: Atomic claim via findOneAndUpdate with ratingApplied: { $ne: true } BEFORE applying Elo
       for (const ans of data.answers) {
         const item = session.questionsServed.find(
           (q: any) => (q.questionId?._id || q.questionId).toString() === ans.questionId
@@ -659,75 +708,71 @@ export class PracticeService {
         if (!item) continue;
 
         const qDoc = questionMap.get(ans.questionId);
-        item.selectedAnswer = ans.selectedAnswer;
-        item.writtenAnswer = ans.writtenAnswer;
-        item.timeTaken = ans.timeTaken || 0;
-        item.answeredAt = new Date();
-
-        if (ans.subPartAnswers && Array.isArray(ans.subPartAnswers)) {
-          item.subPartAnswers = ans.subPartAnswers.map((sp: any) => ({
-            partId: sp.partId,
-            label: sp.label,
-            writtenAnswer: sp.writtenAnswer,
-          }));
-        }
-
         const isMcq = qDoc?.type === 'MULTIPLE_CHOICE' || (!qDoc && !!ans.selectedAnswer);
         const isCorrect = isMcq && qDoc ? ans.selectedAnswer === qDoc.correctAnswer : false;
 
-        // Evaluate soft time signals (GUESS and STRUGGLE)
         const { flags, isGuess } = evaluateTimeSignals(
           qDoc || {},
-          item.timeTaken,
+          ans.timeTaken || item.timeTaken,
           isMcq,
           isCorrect
         );
-        item.flags = Array.from(new Set([...(item.flags || []), ...flags]));
+        const mergedFlags = Array.from(new Set([...(item.flags || []), ...flags]));
 
-        if (isMcq) {
-          item.correct = isCorrect;
-          item.score = isCorrect ? 1.0 : 0.0;
-          item.gradingStatus = 'GRADED';
+        // ATOMIC CLAIM: persist answers and set ratingApplied = true in MongoDB first
+        const claimedDoc = await PracticeSession.findOneAndUpdate(
+          {
+            _id: sessionId,
+            'questionsServed.questionId': ans.questionId,
+            'questionsServed.ratingApplied': { $ne: true },
+          },
+          {
+            $set: {
+              'questionsServed.$.selectedAnswer': ans.selectedAnswer,
+              'questionsServed.$.writtenAnswer': ans.writtenAnswer,
+              'questionsServed.$.timeTaken': ans.timeTaken || 0,
+              'questionsServed.$.answeredAt': new Date(),
+              'questionsServed.$.flags': mergedFlags,
+              'questionsServed.$.correct': isMcq ? isCorrect : undefined,
+              'questionsServed.$.score': isMcq ? (isCorrect ? 1.0 : 0.0) : undefined,
+              'questionsServed.$.gradingStatus': isMcq ? 'GRADED' : 'PENDING',
+              'questionsServed.$.ratingApplied': isMcq ? true : false,
+              ...(ans.subPartAnswers ? { 'questionsServed.$.subPartAnswers': ans.subPartAnswers } : {}),
+            },
+          },
+          { returnDocument: 'after' }
+        );
+
+        if (claimedDoc) {
+          // Claim succeeded! Update local in-memory session item
+          item.selectedAnswer = ans.selectedAnswer;
+          item.writtenAnswer = ans.writtenAnswer;
+          item.timeTaken = ans.timeTaken || 0;
+          item.flags = mergedFlags;
+          item.correct = isMcq ? isCorrect : undefined;
+          item.score = isMcq ? (isCorrect ? 1.0 : 0.0) : undefined;
+          item.gradingStatus = isMcq ? 'GRADED' : 'PENDING';
+          item.ratingApplied = isMcq ? true : false;
+
+          // Step 1b: Apply Elo update now that ratingApplied is committed
+          if (isMcq) {
+            const courseIdStr = (session.courseId?._id || session.courseId).toString();
+            const topicIdStr = (item.topicId?._id || item.topicId || qDoc?.topicId?._id || qDoc?.topicId)?.toString() || '';
+            await adaptiveService.processAnswer(
+              studentId,
+              courseIdStr,
+              topicIdStr,
+              ans.questionId,
+              isCorrect,
+              { isGuess, timeTaken: item.timeTaken }
+            );
+          }
         }
       }
 
       session.questionsAnswered = session.questionsServed.filter(
         (q: any) => q.selectedAnswer !== undefined || q.writtenAnswer !== undefined
       ).length;
-
-      // Atomically persist GRADED state to database before executing rating updates
-      await session.save();
-
-      // Step 1b: At-most-once rating updates (skip if ratingApplied is already true)
-      for (const ans of data.answers) {
-        const item = session.questionsServed.find(
-          (q: any) => (q.questionId?._id || q.questionId).toString() === ans.questionId
-        );
-        if (!item) continue;
-
-        const qDoc = questionMap.get(ans.questionId);
-        const isMcq = qDoc?.type === 'MULTIPLE_CHOICE' || (!qDoc && !!ans.selectedAnswer);
-        const isCorrect = item.correct === true;
-        const isGuess = (item.flags || []).includes('GUESS');
-
-        if (isMcq && !item.ratingApplied) {
-          const courseIdStr = (session.courseId?._id || session.courseId).toString();
-          const topicIdStr = (item.topicId?._id || item.topicId || qDoc?.topicId?._id || qDoc?.topicId)?.toString() || '';
-
-          // Mark ratingApplied = true before calling adaptiveService to prevent double-updates
-          item.ratingApplied = true;
-
-          await adaptiveService.processAnswer(
-            studentId,
-            courseIdStr,
-            topicIdStr,
-            ans.questionId,
-            isCorrect,
-            { isGuess, timeTaken: item.timeTaken }
-          );
-        }
-      }
-
       await session.save();
     }
 
@@ -841,8 +886,9 @@ export class PracticeService {
 
     if (uncompleted.length === 0) {
       const correctCount = session.questionsServed.filter((q: any) => q.correct === true).length;
-      const totalCount = session.totalQuestions || session.questionsServed.length;
-      const finalScore = totalCount > 0 ? (correctCount / totalCount) * 100 : 0;
+      const answeredCount = session.questionsServed.filter((q: any) => q.selectedAnswer !== undefined || q.writtenAnswer !== undefined).length;
+      const denominator = answeredCount > 0 ? answeredCount : (session.questionsServed.length || 1);
+      const finalScore = denominator > 0 ? (correctCount / denominator) * 100 : 0;
 
       session.status = 'completed';
       session.score = finalScore;
