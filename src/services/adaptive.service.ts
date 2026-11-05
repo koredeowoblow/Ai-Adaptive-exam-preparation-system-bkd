@@ -68,9 +68,9 @@ export class AdaptiveService {
 
         let kStudent = freshRecord.confidence < 0.3 ? 64 : 32;
         if (options?.isGuess) {
-          kStudent = Math.max(4, Math.round(kStudent * (options.kFactorMultiplier ?? 0.2)));
+          kStudent = Math.max(4, kStudent * (options.kFactorMultiplier ?? 0.2));
         } else if (options?.kFactorMultiplier !== undefined) {
-          kStudent = Math.max(4, Math.round(kStudent * options.kFactorMultiplier));
+          kStudent = Math.max(4, kStudent * options.kFactorMultiplier);
         }
         const kQuestion = question.exposureCount < 20 ? 64 : 16;
         const actualResult = isCorrect ? 1 : 0;

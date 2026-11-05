@@ -381,7 +381,11 @@ export class PracticeService {
         (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'simulation') && data.seed
           ? String(data.seed)
           : crypto.randomUUID();
-      const sessionStrategy = data.strategy || adaptiveConfig.activeStrategy;
+      // Security guard: Strategy override is strictly forbidden in production; server-config only
+      const sessionStrategy =
+        (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'simulation') && data.strategy
+          ? data.strategy
+          : adaptiveConfig.activeStrategy;
 
       // Check countdown mode if enabled
       const countdownInfo = resolveCountdownMode(student, data.courseId);
@@ -656,16 +660,32 @@ export class PracticeService {
       );
 
       if (!recoveryCAS) {
-        // Lost CAS to a concurrent recovery worker. Re-read fresh session with winner's appended chunk.
-        const winnerDoc: any = await PracticeSession.findById(sessionId);
-        const winnerPending = (winnerDoc?.questionsServed || []).filter(
-          (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
-        );
-        return {
-          session: sanitizeSessionForClient(winnerDoc),
-          nextQuestions: sanitizeNextQuestions(winnerPending),
-          isCompleted: winnerPending.length === 0 && (winnerDoc?.questionsServed?.length || 0) >= (winnerDoc?.totalQuestions || 0),
-        };
+        // Lost CAS to a concurrent recovery worker. Wait briefly for winner to finish appending the chunk.
+        const MAX_POLL_MS = 2500;
+        const POLL_INTERVAL = 50;
+        const startWait = Date.now();
+        while (Date.now() - startWait < MAX_POLL_MS) {
+          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL));
+          const winnerDoc: any = await practiceRepository.findById(sessionId);
+          const winnerPending = (winnerDoc?.questionsServed || []).filter(
+            (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
+          );
+          if (winnerPending.length > 0) {
+            return {
+              session: sanitizeSessionForClient(winnerDoc),
+              nextQuestions: sanitizeNextQuestions(winnerPending),
+              isCompleted: false,
+            };
+          }
+          if ((winnerDoc?.questionsServed?.length || 0) >= (winnerDoc?.totalQuestions || 0)) {
+            return {
+              session: sanitizeSessionForClient(winnerDoc),
+              nextQuestions: [],
+              isCompleted: true,
+            };
+          }
+        }
+        throw new AppError('Concurrent chunk generation in progress, please retry', 409);
       }
 
       // Winner of recovery CAS: updates session reference and proceeds to step 2 to select and append next chunk
@@ -719,12 +739,17 @@ export class PracticeService {
         );
         const mergedFlags = Array.from(new Set([...(item.flags || []), ...flags]));
 
-        // ATOMIC CLAIM: persist answers and set ratingApplied = true in MongoDB first
+        // ATOMIC CLAIM: persist answers and set ratingApplied = true in MongoDB first using $elemMatch
         const claimedDoc = await PracticeSession.findOneAndUpdate(
           {
             _id: sessionId,
-            'questionsServed.questionId': ans.questionId,
-            'questionsServed.ratingApplied': { $ne: true },
+            status: 'active',
+            questionsServed: {
+              $elemMatch: {
+                questionId: ans.questionId,
+                ratingApplied: { $ne: true },
+              },
+            },
           },
           {
             $set: {
@@ -858,8 +883,6 @@ export class PracticeService {
         },
       }));
 
-      session.questionsServed.push(...newQuestionsServed);
-
       if (selectedResults.length > 0) {
         const decisionDocs = selectedResults.map((r) => ({
           ...r.decisionLog,
@@ -870,7 +893,28 @@ export class PracticeService {
         });
       }
 
-      await session.save();
+      session.questionsServed.push(...newQuestionsServed);
+
+      // Conditional append: only append next chunk if session is still 'active'
+      const appendResult = await PracticeSession.findOneAndUpdate(
+        { _id: sessionId, status: 'active' },
+        {
+          $push: { questionsServed: { $each: newQuestionsServed } },
+        },
+        { returnDocument: 'after' }
+      );
+
+      if (!appendResult) {
+        // Session was finalized or moved to PENDING_GRADING by a concurrent legacy submit
+        const latest = await practiceRepository.findById(sessionId);
+        return {
+          session: sanitizeSessionForClient(latest),
+          nextQuestions: [],
+          isCompleted: true,
+        };
+      }
+
+      session = appendResult;
 
       return {
         session: sanitizeSessionForClient(session),
@@ -944,13 +988,6 @@ export class PracticeService {
       session.lateSubmission = true;
     }
 
-    // 2. Mark session as PENDING_GRADING, record questionsAnswered at submit
-    session.questionsAnswered = data.answers.length;
-    session.status = 'PENDING_GRADING';
-    session.endedAt = new Date();
-    // Recompute final trust score from full event list at submit time
-    session.trustScore = this.calculateTrustScore(session.antiCheatEvents || []);
-
     // Save answers directly onto the session placeholders for the worker to read.
     for (const ans of data.answers) {
       const existingAns = session.questionsServed.find(
@@ -970,7 +1007,25 @@ export class PracticeService {
       }
     }
 
-    await session.save();
+    // 2. Mark session as PENDING_GRADING atomically via conditional update
+    const updatedSession = await PracticeSession.findOneAndUpdate(
+      { _id: sessionId, status: 'active' },
+      {
+        $set: {
+          status: 'PENDING_GRADING',
+          endedAt: new Date(),
+          questionsAnswered: data.answers.length,
+          questionsServed: session.questionsServed,
+          trustScore: this.calculateTrustScore(session.antiCheatEvents || []),
+          ...(session.timeBudget && elapsedSeconds > session.timeBudget + 10 ? { lateSubmission: true } : {}),
+        },
+      },
+      { returnDocument: 'after' }
+    );
+
+    if (!updatedSession) {
+      throw new AppError('Active session not found or already submitted', 400);
+    }
 
     await examQueue.add('finalizeExam', {
       sessionId,

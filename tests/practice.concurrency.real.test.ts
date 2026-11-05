@@ -108,7 +108,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
   });
 
   describe('2. Real Atomic Recovery on Concurrent Retries', () => {
-    it('prevents concurrent retries from appending duplicate chunks and returns stored chunk', async () => {
+    it('prevents concurrent retries from appending duplicate chunks and returns identical next questions', async () => {
       const q1 = await Question.create({
         topicId,
         questionText: 'Recovery Question 1',
@@ -160,9 +160,11 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
         practiceService.submitChunkAnswers(studentId, session._id.toString(), retrySubmission),
       ]);
 
-      // Both should succeed cleanly
+      // Both should succeed cleanly and receive the exact same nextQuestions
       expect(res1.isCompleted).toBe(false);
       expect(res2.isCompleted).toBe(false);
+      expect(res1.nextQuestions.length).toBe(res2.nextQuestions.length);
+      const id1 = (res1.nextQuestions[0].questionId?._id || res1.nextQuestions[0].questionId).toString(); const id2 = (res2.nextQuestions[0].questionId?._id || res2.nextQuestions[0].questionId).toString(); expect(id1).toBe(id2);
 
       // Verify DB questionsServed has strictly 2 questions (did NOT duplicate next chunk!)
       const freshSession: any = await PracticeSession.findById(session._id);
@@ -173,7 +175,72 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
     });
   });
 
-  describe('3. Real Rating Exactness: Wrong Answers & GUESS Detection on MongoMemoryServer', () => {
+  describe('3. Atomic Claim with $elemMatch & Multiple Served Items', () => {
+    it('uses $elemMatch so only the unrated served item is claimed when multiple items exist', async () => {
+      const qAlreadyRated = await Question.create({
+        topicId,
+        questionText: 'Already Rated Q',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'A',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+      });
+
+      const qUnrated = await Question.create({
+        topicId,
+        questionText: 'Unrated Q',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'B',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+      });
+
+      const session = await PracticeSession.create({
+        studentId,
+        courseId,
+        totalQuestions: 2,
+        chunkSequence: 0,
+        status: 'active',
+        questionsServed: [
+          {
+            submissionId: 'claim_1',
+            questionId: qAlreadyRated._id,
+            topicId,
+            difficulty: 1000,
+            selectedAnswer: 'A',
+            gradingStatus: 'GRADED',
+            ratingApplied: true, // Already rated
+            correct: true,
+            score: 1.0,
+          },
+          {
+            submissionId: 'claim_2',
+            questionId: qUnrated._id,
+            topicId,
+            difficulty: 1000,
+            gradingStatus: 'PENDING',
+            ratingApplied: false, // Not yet rated
+          },
+        ],
+      });
+
+      // Submit chunk with the unrated item
+      await practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+        answers: [{ questionId: qUnrated._id.toString(), selectedAnswer: 'B', timeTaken: 10 }],
+      });
+
+      const fresh: any = await PracticeSession.findById(session._id);
+      const item1 = fresh.questionsServed.find((q: any) => q.questionId.toString() === qAlreadyRated._id.toString());
+      const item2 = fresh.questionsServed.find((q: any) => q.questionId.toString() === qUnrated._id.toString());
+
+      expect(item1.ratingApplied).toBe(true);
+      expect(item2.ratingApplied).toBe(true);
+      expect(item2.gradingStatus).toBe('GRADED');
+      expect(item2.correct).toBe(true);
+    });
+  });
+
+  describe('4. Real Rating Exactness: Wrong Answers & GUESS Detection on MongoMemoryServer', () => {
     it('Case A (Wrong Answer): Student Elo drops by 32, Question Elo rises by 32', async () => {
       const uniqueTopic = await Topic.create({ name: 'Wrong Answer Topic', courseId, order: 2 });
       const qWrong = await Question.create({
@@ -227,7 +294,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
       expect(updatedQ.eloRating).toBe(1032);
     });
 
-    it('Case B (GUESS Answer): Student Elo drops with 0.2x K factor (993.5), Question Elo is UNCHANGED (1000)', async () => {
+    it('Case B (GUESS Answer): Student Elo drops with exact 0.2x K factor (993.6), Question Elo is UNCHANGED (1000)', async () => {
       const uniqueTopic = await Topic.create({ name: 'Guess Answer Topic', courseId, order: 3 });
       const qGuess = await Question.create({
         topicId: uniqueTopic._id,
@@ -273,9 +340,9 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
         answers: [{ questionId: qGuess._id.toString(), selectedAnswer: 'B', timeTaken: 1.5 }],
       });
 
-      // Student K = round(64 * 0.2) = 13. Delta = 13 * (0 - 0.50) = -6.5 -> 993.5
+      // Exact Formula: K_student = 64 * 0.2 = 12.8. Delta = 12.8 * (0 - 0.50) = -6.4 -> 993.6
       const updatedMastery: any = await MasteryRecord.findById(mastery._id);
-      expect(updatedMastery.eloRating).toBe(993.5);
+      expect(updatedMastery.eloRating).toBe(993.6);
 
       // Question Elo remains strictly frozen at 1000 (K_Q = 0)
       const updatedQ: any = await Question.findById(qGuess._id);
@@ -283,7 +350,58 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
     });
   });
 
-  describe('4. Truncated Session Scoring & Served-but-Unanswered Non-Rating', () => {
+  describe('5. Legacy Submit vs submitChunkAnswers Race Condition', () => {
+    it('prevents chunk appends or rating application when legacy submit transitions session to PENDING_GRADING', async () => {
+      const qRace1 = await Question.create({
+        topicId,
+        questionText: 'Race Q1',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'A',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+      });
+
+      const session = await PracticeSession.create({
+        studentId,
+        courseId,
+        totalQuestions: 10,
+        chunkSequence: 0,
+        status: 'active',
+        questionsServed: [
+          {
+            submissionId: 'race_s1',
+            questionId: qRace1._id,
+            topicId,
+            difficulty: 1000,
+            gradingStatus: 'PENDING',
+            ratingApplied: false,
+          },
+        ],
+      });
+
+      // Run legacy submitBatchAnswers and submitChunkAnswers simultaneously via Promise.allSettled
+      const [legacyRes, chunkRes] = await Promise.allSettled([
+        practiceService.submitBatchAnswers(studentId, session._id.toString(), {
+          answers: [{ questionId: qRace1._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+        }),
+        practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+          answers: [{ questionId: qRace1._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+        }),
+      ]);
+
+      const fresh: any = await PracticeSession.findById(session._id);
+      // Session must be in PENDING_GRADING or completed, never active
+      expect(['PENDING_GRADING', 'completed']).toContain(fresh.status);
+
+      // Verify no extra chunk was appended to a PENDING_GRADING session
+      // (questionsServed length must be 1, NOT 1 + next chunk)
+      if (fresh.status === 'PENDING_GRADING') {
+        expect(fresh.questionsServed.length).toBe(1);
+      }
+    });
+  });
+
+  describe('6. Truncated Session Scoring & Served-but-Unanswered Non-Rating', () => {
     it('scores truncated session using questions answered as denominator, NOT pre-allocated totalQuestions', async () => {
       const q1 = await Question.create({ topicId, questionText: 'Q1', type: 'MULTIPLE_CHOICE', correctAnswer: 'A', options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }], eloRating: 1000 });
       const q2 = await Question.create({ topicId, questionText: 'Q2', type: 'MULTIPLE_CHOICE', correctAnswer: 'A', options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }], eloRating: 1000 });
@@ -348,8 +466,6 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
       const finalized: any = await PracticeSession.findById(session._id);
       expect(finalized.status).toBe('completed');
 
-      // Debug inspect
-      console.log('Finalized items:', JSON.stringify(finalized.questionsServed, null, 2));
       const unansweredItem = finalized.questionsServed.find((q: any) => (q.questionId?._id || q.questionId).toString() === qUnanswered._id.toString());
       expect(unansweredItem.gradingStatus).toBe('SKIPPED');
       expect(unansweredItem.correct).toBeUndefined();
