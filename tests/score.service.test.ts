@@ -517,5 +517,28 @@ describe('ScoreService & LASUSTECH Scoring Engine', () => {
       expect(secondCall).toBeDefined();
       expect(scoreSnapshotRepository.saveSnapshot).toHaveBeenCalledTimes(2);
     });
+
+    it('reconcileMissingSnapshots: lazily creates snapshots for completed sessions missing records', async () => {
+      const sess1Id = new mongoose.Types.ObjectId();
+      const sess2Id = new mongoose.Types.ObjectId();
+
+      (PracticeSession.find as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([{ _id: sess1Id }, { _id: sess2Id }]),
+        }),
+      });
+
+      // sess1 already has a snapshot; sess2 is missing
+      jest.spyOn(scoreSnapshotRepository, 'findBySessionId').mockImplementation(async (id: any) => {
+        if (id.toString() === sess1Id.toString()) return { _id: 'snap1' } as any;
+        return null;
+      });
+
+      const recordSpy = jest.spyOn(scoreService, 'recordSessionScoreSnapshot').mockResolvedValue({ _id: 'snap2' } as any);
+
+      const createdCount = await scoreService.reconcileMissingSnapshots(dummyStudentId, dummyCourseId);
+      expect(createdCount).toBe(1);
+      expect(recordSpy).toHaveBeenCalledWith(sess2Id.toString());
+    });
   });
 });

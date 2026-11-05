@@ -103,6 +103,7 @@ export interface IAdaptiveConfig {
     mockSuggestionDays: number;        // <= 3 days surfaces mock exam suggestion
     decayHalfLifeDays: number;         // 7-day half-life for mastery decay weighting in revision
     revisionDecayMultiplier: number;   // Coefficient for decay in revision priority (planned 1 + 2*decay)
+    masteryEloCap: number;             // Elo threshold above which topic is fully mastered (weaknessFactor reaches 0)
   };
 
   /**
@@ -180,6 +181,7 @@ export const adaptiveConfig: IAdaptiveConfig = {
     mockSuggestionDays: 3,
     decayHalfLifeDays: 7,
     revisionDecayMultiplier: 2.0,
+    masteryEloCap: 2000,
   },
 
   recentSessionsToExclude: 3,

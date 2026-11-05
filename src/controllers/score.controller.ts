@@ -43,6 +43,9 @@ export class ScoreController {
     const courseId = req.query.courseId as string | undefined;
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit as string) || 20));
 
+    // Build-on-read reconciliation: lazily generate any missing snapshots for completed sessions
+    await scoreService.reconcileMissingSnapshots(studentId, courseId).catch(() => {});
+
     const history = await scoreSnapshotRepository.findHistoryByStudent(studentId, courseId, limit);
 
     return sendResponse(res, 200, 'Score snapshot history retrieved successfully', {

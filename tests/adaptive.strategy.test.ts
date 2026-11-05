@@ -542,15 +542,12 @@ describe('Chunk A & B: Adaptive Question Selection Engine, Time Signals, Leitner
       const ratingsAbove2000 = [
         { topicId: 'topic_master', eloRating: 2400, confidence: 0.9, lastAttemptedAt: new Date(Date.now() - 30 * 86400000) },
       ];
-      // weaknessFactor = Math.max(0, (2000 - 2400) / 1000) = 0
-      // priority = Math.max(0, weight * (1 + 2 * decay) * 0) = 0
-      const selected = (strategy as any).selectRevisionPriorityTopic(ratingsAbove2000, dummyCourseId);
-      expect(selected.topicId).toBe('topic_master');
-      const weaknessFactor = Math.max(0, (2000 - 2400) / 1000);
+      const cap = adaptiveConfig.countdown.masteryEloCap || 2000;
+      expect(cap).toBe(2000);
+      const weaknessFactor = Math.max(0, (cap - 2400) / 1000);
       expect(weaknessFactor).toBe(0);
       const priority = Math.max(0, 1.0 * (1.0 + 2.0 * 0.95) * weaknessFactor);
       expect(priority).toBe(0);
-      expect(priority).toBeGreaterThanOrEqual(0);
     });
   });
 

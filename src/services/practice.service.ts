@@ -666,7 +666,7 @@ export class PracticeService {
         const startWait = Date.now();
         while (Date.now() - startWait < MAX_POLL_MS) {
           await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL));
-          const winnerDoc: any = await practiceRepository.findById(sessionId);
+          const winnerDoc: any = await PracticeSession.findById(sessionId).lean();
           const winnerPending = (winnerDoc?.questionsServed || []).filter(
             (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
           );
@@ -677,7 +677,7 @@ export class PracticeService {
               isCompleted: false,
             };
           }
-          if ((winnerDoc?.questionsServed?.length || 0) >= (winnerDoc?.totalQuestions || 0)) {
+          if (winnerDoc?.status === 'completed') {
             return {
               session: sanitizeSessionForClient(winnerDoc),
               nextQuestions: [],
@@ -740,6 +740,7 @@ export class PracticeService {
         const mergedFlags = Array.from(new Set([...(item.flags || []), ...flags]));
 
         // ATOMIC CLAIM: persist answers and set ratingApplied = true in MongoDB first using $elemMatch
+        // Also strictly requires selectedAnswer and writtenAnswer to be undefined to prevent theory replay clobbering
         const claimedDoc = await PracticeSession.findOneAndUpdate(
           {
             _id: sessionId,
@@ -748,6 +749,8 @@ export class PracticeService {
               $elemMatch: {
                 questionId: ans.questionId,
                 ratingApplied: { $ne: true },
+                selectedAnswer: { $in: [null, undefined] },
+                writtenAnswer: { $in: [null, undefined] },
               },
             },
           },
@@ -895,9 +898,9 @@ export class PracticeService {
 
       session.questionsServed.push(...newQuestionsServed);
 
-      // Conditional append: only append next chunk if session is still 'active'
+      // Conditional append: only append next chunk if session is still 'active' AND chunkSequence matches
       const appendResult = await PracticeSession.findOneAndUpdate(
-        { _id: sessionId, status: 'active' },
+        { _id: sessionId, status: 'active', chunkSequence: session.chunkSequence },
         {
           $push: { questionsServed: { $each: newQuestionsServed } },
         },
@@ -905,12 +908,14 @@ export class PracticeService {
       );
 
       if (!appendResult) {
-        // Session was finalized or moved to PENDING_GRADING by a concurrent legacy submit
-        const latest = await practiceRepository.findById(sessionId);
+        // Session was finalized or moved to PENDING_GRADING by a concurrent legacy submit, or sequence changed
+        const latest: any = await practiceRepository.findById(sessionId);
         return {
           session: sanitizeSessionForClient(latest),
           nextQuestions: [],
-          isCompleted: true,
+          isCompleted: latest?.status === 'completed',
+          isPendingGrading: latest?.status === 'PENDING_GRADING',
+          status: latest?.status,
         };
       }
 
@@ -1015,7 +1020,6 @@ export class PracticeService {
           status: 'PENDING_GRADING',
           endedAt: new Date(),
           questionsAnswered: data.answers.length,
-          questionsServed: session.questionsServed,
           trustScore: this.calculateTrustScore(session.antiCheatEvents || []),
           ...(session.timeBudget && elapsedSeconds > session.timeBudget + 10 ? { lateSubmission: true } : {}),
         },
@@ -1025,6 +1029,29 @@ export class PracticeService {
 
     if (!updatedSession) {
       throw new AppError('Active session not found or already submitted', 400);
+    }
+
+    // 3. Update answers per-item using $elemMatch so we NEVER overwrite ratingApplied or gradingStatus already set
+    for (const ans of data.answers) {
+      await PracticeSession.updateOne(
+        {
+          _id: sessionId,
+          questionsServed: {
+            $elemMatch: {
+              questionId: ans.questionId,
+              ratingApplied: { $ne: true },
+            },
+          },
+        },
+        {
+          $set: {
+            'questionsServed.$.selectedAnswer': ans.selectedAnswer,
+            'questionsServed.$.writtenAnswer': ans.writtenAnswer,
+            'questionsServed.$.timeTaken': ans.timeTaken || 0,
+            ...(ans.subPartAnswers ? { 'questionsServed.$.subPartAnswers': ans.subPartAnswers } : {}),
+          },
+        }
+      );
     }
 
     await examQueue.add('finalizeExam', {

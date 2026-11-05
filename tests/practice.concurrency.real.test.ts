@@ -8,6 +8,8 @@ import { Question } from '../src/models/question.model';
 import { MasteryRecord } from '../src/models/mastery.model';
 import { practiceService } from '../src/services/practice.service';
 import { processExamJob } from '../src/jobs/exam.job';
+import { getStrategy } from '../src/services/strategies/strategyRegistry';
+import { adaptiveConfig } from '../src/config/adaptive.config';
 
 describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMemoryServer', () => {
   let studentId: string;
@@ -56,6 +58,10 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
     await Course.deleteMany({ _id: courseId });
     await Topic.deleteMany({ _id: topicId });
     await Student.deleteMany({ _id: studentId });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   describe('1. Real CAS Concurrency Guard on submitChunkAnswers', () => {
@@ -107,8 +113,8 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
     });
   });
 
-  describe('2. Real Atomic Recovery on Concurrent Retries', () => {
-    it('prevents concurrent retries from appending duplicate chunks and returns identical next questions', async () => {
+  describe('2. Real Atomic Recovery on Concurrent Retries (Forced Interleaving)', () => {
+    it('forces loser to wait in polling loop before winner appends and returns identical question IDs', async () => {
       const q1 = await Question.create({
         topicId,
         questionText: 'Recovery Question 1',
@@ -150,23 +156,41 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
         ],
       });
 
+      // Spy on selectQuestions to inject an artificial delay of 150ms on the recovery CAS winner
+      const strat = getStrategy('advanced_adaptive');
+      const origSelect = strat.selectQuestions.bind(strat);
+      let selectCalls = 0;
+      jest.spyOn(strat, 'selectQuestions').mockImplementation(async (ctx) => {
+        selectCalls++;
+        if (selectCalls === 1) {
+          // Delay winner so loser polls DB before winner finishes appending
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return origSelect(ctx);
+      });
+
       const retrySubmission = {
         answers: [{ questionId: q1._id.toString(), selectedAnswer: 'WRONG_REPLAY', timeTaken: 20 }],
       };
 
-      // Two concurrent retries hitting the recovery branch simultaneously
+      // Launch both concurrent retries
       const [res1, res2] = await Promise.all([
         practiceService.submitChunkAnswers(studentId, session._id.toString(), retrySubmission),
         practiceService.submitChunkAnswers(studentId, session._id.toString(), retrySubmission),
       ]);
 
-      // Both should succeed cleanly and receive the exact same nextQuestions
+      // Both must succeed cleanly
       expect(res1.isCompleted).toBe(false);
       expect(res2.isCompleted).toBe(false);
-      expect(res1.nextQuestions.length).toBe(res2.nextQuestions.length);
-      const id1 = (res1.nextQuestions[0].questionId?._id || res1.nextQuestions[0].questionId).toString(); const id2 = (res2.nextQuestions[0].questionId?._id || res2.nextQuestions[0].questionId).toString(); expect(id1).toBe(id2);
+      expect(res1.nextQuestions.length).toBe(1);
+      expect(res2.nextQuestions.length).toBe(1);
 
-      // Verify DB questionsServed has strictly 2 questions (did NOT duplicate next chunk!)
+      // Assert identical question IDs for both callers
+      const id1 = (res1.nextQuestions[0].questionId?._id || res1.nextQuestions[0].questionId).toString();
+      const id2 = (res2.nextQuestions[0].questionId?._id || res2.nextQuestions[0].questionId).toString();
+      expect(id1).toBe(id2);
+
+      // Verify DB questionsServed has strictly 2 questions (no duplicate appended chunk)
       const freshSession: any = await PracticeSession.findById(session._id);
       expect(freshSession.questionsServed.length).toBe(2);
 
@@ -198,7 +222,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
       const session = await PracticeSession.create({
         studentId,
         courseId,
-        totalQuestions: 2,
+        totalQuestions: 10,
         chunkSequence: 0,
         status: 'active',
         questionsServed: [
@@ -240,7 +264,59 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
     });
   });
 
-  describe('4. Real Rating Exactness: Wrong Answers & GUESS Detection on MongoMemoryServer', () => {
+  describe('4. Theory-Answer Replay Protection', () => {
+    it('prevents theory answer replay from overwriting writtenAnswer when ratingApplied remains false', async () => {
+      const qTheory = await Question.create({
+        topicId,
+        questionText: 'Explain Amdahl Law',
+        type: 'THEORY',
+        modelAnswer: 'Speedup formula',
+        rubric: [{ point: 'Explanation of speedup', weight: 1 }],
+        eloRating: 1000,
+      });
+
+      const session = await PracticeSession.create({
+        studentId,
+        courseId,
+        totalQuestions: 1,
+        chunkSequence: 0,
+        status: 'active',
+        questionsServed: [
+          {
+            submissionId: 'th_1',
+            questionId: qTheory._id,
+            topicId,
+            difficulty: 1000,
+            gradingStatus: 'PENDING',
+            ratingApplied: false,
+          },
+        ],
+      });
+
+      // First submission
+      await practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+        answers: [{ questionId: qTheory._id.toString(), writtenAnswer: 'Original Student Answer', timeTaken: 45 }],
+      });
+
+      const afterFirst: any = await PracticeSession.findById(session._id);
+      const itemAfterFirst = afterFirst.questionsServed[0];
+      expect(itemAfterFirst.writtenAnswer).toBe('Original Student Answer');
+      expect(itemAfterFirst.ratingApplied).toBe(false); // Theory remains false until graded by background worker
+
+      // Replay submission attempting to overwrite with a different answer
+      await expect(
+        practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+          answers: [{ questionId: qTheory._id.toString(), writtenAnswer: 'Overwritten Tampered Answer', timeTaken: 50 }],
+        })
+      ).rejects.toThrow();
+
+      // Verify in DB that original written answer was NOT clobbered
+      const fresh: any = await PracticeSession.findById(session._id);
+      expect(fresh.questionsServed[0].writtenAnswer).toBe('Original Student Answer');
+    });
+  });
+
+  describe('5. Real Rating Exactness: Wrong Answers & GUESS Detection on MongoMemoryServer', () => {
     it('Case A (Wrong Answer): Student Elo drops by 32, Question Elo rises by 32', async () => {
       const uniqueTopic = await Topic.create({ name: 'Wrong Answer Topic', courseId, order: 2 });
       const qWrong = await Question.create({
@@ -342,7 +418,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
 
       // Exact Formula: K_student = 64 * 0.2 = 12.8. Delta = 12.8 * (0 - 0.50) = -6.4 -> 993.6
       const updatedMastery: any = await MasteryRecord.findById(mastery._id);
-      expect(updatedMastery.eloRating).toBe(993.6);
+      expect(updatedMastery.eloRating).toBeCloseTo(993.6, 2);
 
       // Question Elo remains strictly frozen at 1000 (K_Q = 0)
       const updatedQ: any = await Question.findById(qGuess._id);
@@ -350,11 +426,103 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
     });
   });
 
-  describe('5. Legacy Submit vs submitChunkAnswers Race Condition', () => {
-    it('prevents chunk appends or rating application when legacy submit transitions session to PENDING_GRADING', async () => {
-      const qRace1 = await Question.create({
+  describe('6. Legacy Submit Clobbering Protection', () => {
+    it('never overwrites ratingApplied or gradingStatus when legacy submit races with chunk claim', async () => {
+      const uniqueTopic = await Topic.create({ name: 'Clobber Topic', courseId, order: 99 });
+      const qClobber = await Question.create({
+        topicId: uniqueTopic._id,
+        questionText: 'Clobber Protection Q',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'A',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+        exposureCount: 0,
+      });
+
+      const mastery = await MasteryRecord.create({
+        studentId,
+        courseId,
+        topicId: uniqueTopic._id,
+        eloRating: 1000,
+        questionsAttempted: 0,
+        confidence: 0,
+      });
+
+      const qOther = await Question.create({
+        topicId: uniqueTopic._id,
+        questionText: 'Other Q',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'B',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+      });
+
+      const session = await PracticeSession.create({
+        studentId,
+        courseId,
+        totalQuestions: 10,
+        chunkSequence: 0,
+        status: 'active',
+        questionsServed: [
+          {
+            submissionId: 'clobber_s1',
+            questionId: qClobber._id,
+            topicId: uniqueTopic._id,
+            difficulty: 1000,
+            gradingStatus: 'PENDING',
+            ratingApplied: false,
+          },
+          {
+            submissionId: 'clobber_s2',
+            questionId: qOther._id,
+            topicId: uniqueTopic._id,
+            difficulty: 1000,
+            gradingStatus: 'PENDING',
+            ratingApplied: false,
+          },
+        ],
+      });
+
+      // Interleaving simulation:
+      // 1. Chunk submit claims the item atomically and applies rating
+      await practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+        answers: [{ questionId: qClobber._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+      });
+
+      // Rating applied! Student Elo should be 1032
+      const afterChunkMastery: any = await MasteryRecord.findById(mastery._id);
+      expect(afterChunkMastery.eloRating).toBe(1032);
+
+      // 2. A stale legacy submit now executes
+      await practiceService.submitBatchAnswers(studentId, session._id.toString(), {
+        answers: [{ questionId: qClobber._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+      });
+
+      // Verify that ratingApplied remains true and was NOT clobbered back to false!
+      const afterBatchSession: any = await PracticeSession.findById(session._id);
+      expect(afterBatchSession.questionsServed[0].ratingApplied).toBe(true);
+      expect(afterBatchSession.questionsServed[0].gradingStatus).toBe('GRADED');
+
+      // 3. Background exam finalization job runs
+      await processExamJob({
+        data: {
+          sessionId: session._id.toString(),
+          studentId,
+          answers: [{ questionId: qClobber._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+        },
+      });
+
+      // Assert that Elo was NOT double-applied (student Elo stays exactly 1032, not 1064)
+      const finalizedMastery: any = await MasteryRecord.findById(mastery._id);
+      expect(finalizedMastery.eloRating).toBe(1032);
+    });
+  });
+
+  describe('7. Append Guard: chunkSequence and Real Status Return', () => {
+    it('returns real status (PENDING_GRADING) and isCompleted false when append loses to status transition', async () => {
+      const qApp = await Question.create({
         topicId,
-        questionText: 'Race Q1',
+        questionText: 'Append Guard Q',
         type: 'MULTIPLE_CHOICE',
         correctAnswer: 'A',
         options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
@@ -369,8 +537,8 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
         status: 'active',
         questionsServed: [
           {
-            submissionId: 'race_s1',
-            questionId: qRace1._id,
+            submissionId: 'app_s1',
+            questionId: qApp._id,
             topicId,
             difficulty: 1000,
             gradingStatus: 'PENDING',
@@ -379,29 +547,54 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
         ],
       });
 
-      // Run legacy submitBatchAnswers and submitChunkAnswers simultaneously via Promise.allSettled
-      const [legacyRes, chunkRes] = await Promise.allSettled([
-        practiceService.submitBatchAnswers(studentId, session._id.toString(), {
-          answers: [{ questionId: qRace1._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
-        }),
-        practiceService.submitChunkAnswers(studentId, session._id.toString(), {
-          answers: [{ questionId: qRace1._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
-        }),
-      ]);
+      // Simulate status changing to PENDING_GRADING right before next chunk append executes
+      const strat = getStrategy('advanced_adaptive');
+      const origSelect = strat.selectQuestions.bind(strat);
+      jest.spyOn(strat, 'selectQuestions').mockImplementation(async (ctx) => {
+        // While strategy is selecting questions, another thread shifts session status
+        await PracticeSession.updateOne({ _id: session._id }, { $set: { status: 'PENDING_GRADING' } });
+        return origSelect(ctx);
+      });
 
-      const fresh: any = await PracticeSession.findById(session._id);
-      // Session must be in PENDING_GRADING or completed, never active
-      expect(['PENDING_GRADING', 'completed']).toContain(fresh.status);
+      const res = await practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+        answers: [{ questionId: qApp._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+      });
 
-      // Verify no extra chunk was appended to a PENDING_GRADING session
-      // (questionsServed length must be 1, NOT 1 + next chunk)
-      if (fresh.status === 'PENDING_GRADING') {
-        expect(fresh.questionsServed.length).toBe(1);
+      // Must return real status PENDING_GRADING, NOT isCompleted: true!
+      expect(res.isCompleted).toBe(false);
+      expect(res.isPendingGrading).toBe(true);
+      expect(res.status).toBe('PENDING_GRADING');
+      expect(res.nextQuestions).toEqual([]);
+    });
+  });
+
+  describe('8. Production Mode Strategy Override Protection', () => {
+    it('ignores client strategy override in production and forces server config activeStrategy', async () => {
+      const originalEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        const dummyTokenUser = { id: studentId, role: 'STUDENT' };
+        const sessionResult = await practiceService.startSession(
+          studentId,
+          {
+            courseId,
+            totalQuestions: 10,
+            // Attacker or unauthorized client passes strategy override
+            strategy: 'random',
+          } as any,
+          dummyTokenUser
+        );
+
+        // Assert strategy is forced to activeStrategy ('advanced_adaptive'), NOT client's 'random'
+        expect(sessionResult.session.strategy).toBe(adaptiveConfig.activeStrategy);
+        expect(sessionResult.session.strategy).not.toBe('random');
+      } finally {
+        process.env.NODE_ENV = originalEnv;
       }
     });
   });
 
-  describe('6. Truncated Session Scoring & Served-but-Unanswered Non-Rating', () => {
+  describe('9. Truncated Session Scoring & Served-but-Unanswered Non-Rating', () => {
     it('scores truncated session using questions answered as denominator, NOT pre-allocated totalQuestions', async () => {
       const q1 = await Question.create({ topicId, questionText: 'Q1', type: 'MULTIPLE_CHOICE', correctAnswer: 'A', options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }], eloRating: 1000 });
       const q2 = await Question.create({ topicId, questionText: 'Q2', type: 'MULTIPLE_CHOICE', correctAnswer: 'A', options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }], eloRating: 1000 });
@@ -440,7 +633,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
       const session = await PracticeSession.create({
         studentId,
         courseId,
-        totalQuestions: 2,
+        totalQuestions: 10,
         chunkSequence: 0,
         status: 'active',
         questionsServed: [

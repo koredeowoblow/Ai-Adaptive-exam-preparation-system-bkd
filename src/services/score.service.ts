@@ -561,6 +561,33 @@ export class ScoreService {
       weakestTopics: subjectScore.weakestTopics.map((w) => w.name),
     });
   }
+
+  /**
+   * Build-on-read reconciliation: lazily creates missing ScoreSnapshots for completed sessions.
+   */
+  async reconcileMissingSnapshots(studentId: string, courseId?: string): Promise<number> {
+    const query: any = {
+      studentId: new Types.ObjectId(studentId),
+      status: 'completed',
+    };
+    if (courseId) {
+      query.courseId = new Types.ObjectId(courseId);
+    }
+    const completedSessions = await PracticeSession.find(query).select('_id').lean();
+    let createdCount = 0;
+    for (const sess of completedSessions) {
+      const existing = await scoreSnapshotRepository.findBySessionId(sess._id.toString());
+      if (!existing) {
+        try {
+          const created = await this.recordSessionScoreSnapshot(sess._id.toString());
+          if (created) createdCount++;
+        } catch (err) {
+          console.warn(`[ScoreService] Failed to lazily reconcile snapshot for session ${sess._id}:`, err);
+        }
+      }
+    }
+    return createdCount;
+  }
 }
 
 export const scoreService = new ScoreService();
