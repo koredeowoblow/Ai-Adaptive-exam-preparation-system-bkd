@@ -30,6 +30,14 @@ export interface IPracticeAnswer {
   answeredAt: Date;
   aiExplanation?: string;
   explanationStatus?: 'PENDING' | 'READY' | 'FAILED';
+  flags?: string[];
+  adaptiveDecision?: {
+    strategy?: string;
+    bucket?: string;
+    targetElo?: number;
+    reason?: string;
+    flags?: string[];
+  };
 }
 
 export type AntiCheatEventType = 
@@ -69,6 +77,8 @@ export interface IPracticeSession {
   lateSubmission?: boolean;
   questionTypeMix?: QuestionTypeMix;
   mode?: 'quick' | 'mock' | 'diagnostic';
+  strategy?: 'random' | 'baseline_elo' | 'advanced_adaptive';
+  seed?: number | string;
   clampedMessage?: string; // Set when totalQuestions was clamped by the level cap
   isArchived?: boolean;
   archivedAt?: Date;
@@ -86,6 +96,8 @@ export interface StartSessionDTO {
   totalQuestions?: number;
   questionType?: QuestionTypeMix;
   mode?: 'quick' | 'mock' | 'diagnostic';
+  strategy?: 'random' | 'baseline_elo' | 'advanced_adaptive';
+  seed?: number | string;
 }
 
 export interface SubmitAnswerDTO {

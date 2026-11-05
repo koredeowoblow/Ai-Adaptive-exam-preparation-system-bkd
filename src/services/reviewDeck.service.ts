@@ -69,6 +69,43 @@ export class ReviewDeckService {
   }
 
   /**
+   * Automatically updates Leitner box and review schedule when a question is answered
+   * - If correct: advances to next box (up to Box 5), increases interval
+   * - If incorrect: resets to Box 1, due immediately
+   */
+  async recordAnswerReview(
+    studentId: string | Types.ObjectId,
+    questionId: string | Types.ObjectId,
+    isCorrect: boolean,
+    courseId?: string | Types.ObjectId,
+    topicId?: string | Types.ObjectId
+  ): Promise<void> {
+    try {
+      const sId = new Types.ObjectId(studentId.toString());
+      const qId = new Types.ObjectId(questionId.toString());
+
+      if (!isCorrect) {
+        await this.recordIncorrectAnswer(sId, qId, courseId, topicId);
+        return;
+      }
+
+      // If correct, find existing card and advance it
+      const card = await ReviewCard.findOne({ studentId: sId, questionId: qId });
+      if (card) {
+        card.totalReviews = (card.totalReviews || 0) + 1;
+        card.lastReviewedAt = new Date();
+        card.consecutiveCorrect = (card.consecutiveCorrect || 0) + 1;
+        card.box = Math.min(5, (card.box || 1) + 1) as LeitnerBox;
+        card.intervalDays = LEITNER_INTERVALS[card.box];
+        card.nextReviewDate = new Date(Date.now() + card.intervalDays * 86400000);
+        await card.save();
+      }
+    } catch (err) {
+      console.warn(`[REVIEW_DECK_WARN] Failed to record answer review for question ${questionId}:`, err);
+    }
+  }
+
+  /**
    * Manually adds a question into the student's review deck
    */
   async addCardManually(

@@ -9,7 +9,143 @@ import { aiQueue } from '../jobs/ai.job';
 import { examQueue } from '../jobs/exam.job';
 import { getLevelConfig } from '../config/academicLevels';
 import { PracticeSession } from '../models/practice.model';
+import { scoreService } from './score.service';
+import { getStrategy } from './strategies/strategyRegistry';
+import { createPRNG } from '../utils/prng';
+import { AdaptiveDecisionLog } from '../models/adaptiveDecisionLog.model';
+import { QuestionSelectionContext } from '../types/adaptive.types';
+import { adaptiveConfig } from '../config/adaptive.config';
+import { reviewDeckService } from './reviewDeck.service';
+import { Student } from '../models/student.model';
 import crypto from 'crypto';
+
+
+export function resolveCountdownMode(
+  student: any,
+  courseId: string
+): {
+  mode: 'learning' | 'revision' | 'mock_suggestion';
+  examDate: Date | null;
+  daysRemaining: number | null;
+  reason: string;
+} {
+  if (!adaptiveConfig.countdown.enabled) {
+    return { mode: 'learning', examDate: null, daysRemaining: null, reason: 'Countdown disabled' };
+  }
+
+  let dateStr: string | null = null;
+  if (student?.courseExamDates) {
+    if (student.courseExamDates instanceof Map) {
+      dateStr = student.courseExamDates.get(courseId);
+    } else if (typeof student.courseExamDates === 'object') {
+      dateStr = student.courseExamDates[courseId];
+    }
+  }
+
+  if (!dateStr && student?.nextExamDate) {
+    dateStr = student.nextExamDate;
+  }
+
+  if (!dateStr) {
+    return { mode: 'learning', examDate: null, daysRemaining: null, reason: 'No exam date configured' };
+  }
+
+  const examTime = new Date(dateStr).getTime();
+  if (isNaN(examTime)) {
+    return { mode: 'learning', examDate: null, daysRemaining: null, reason: 'Invalid exam date' };
+  }
+
+  const now = Date.now();
+  if (examTime <= now) {
+    return { mode: 'learning', examDate: new Date(examTime), daysRemaining: 0, reason: 'Exam date has passed' };
+  }
+
+  const daysRemaining = (examTime - now) / (1000 * 60 * 60 * 24);
+
+  if (daysRemaining <= adaptiveConfig.countdown.mockSuggestionDays) {
+    return {
+      mode: 'mock_suggestion',
+      examDate: new Date(examTime),
+      daysRemaining,
+      reason: '<=3 days until exam; mock practice suggested',
+    };
+  }
+
+  if (daysRemaining <= adaptiveConfig.countdown.revisionThresholdDays) {
+    return {
+      mode: 'revision',
+      examDate: new Date(examTime),
+      daysRemaining,
+      reason: '<=14 days until exam; revision mode active',
+    };
+  }
+
+  return {
+    mode: 'learning',
+    examDate: new Date(examTime),
+    daysRemaining,
+    reason: '>14 days until exam; learning mode active',
+  };
+}
+
+export function evaluateTimeSignals(
+  question: any,
+  timeTakenSeconds: number | undefined,
+  isMcq: boolean,
+  isCorrect: boolean
+): { flags: string[]; isGuess: boolean; isStruggle: boolean } {
+  const flags: string[] = [];
+  let isGuess = false;
+  let isStruggle = false;
+
+  if (timeTakenSeconds === undefined || timeTakenSeconds < 0) {
+    return { flags, isGuess, isStruggle };
+  }
+
+  // 1. Guess detection: MCQ only, relative to question's median or length fallback
+  if (isMcq && !isCorrect && adaptiveConfig.timeSignals.guess.enabled) {
+    let guessThreshold = adaptiveConfig.timeSignals.guess.minFloorSeconds;
+    if (question && question.medianAnswerTime && question.medianAnswerTime > 0) {
+      guessThreshold = Math.max(
+        adaptiveConfig.timeSignals.guess.minFloorSeconds,
+        question.medianAnswerTime * adaptiveConfig.timeSignals.guess.fractionOfMedian
+      );
+    } else if (question) {
+      const charCount =
+        (question.questionText || '').length +
+        (question.options || []).reduce((acc: number, opt: any) => acc + (opt.text || '').length, 0);
+      const lengthFallback = (charCount * adaptiveConfig.timeSignals.guess.fallbackMsPerChar) / 1000;
+      guessThreshold = Math.max(
+        adaptiveConfig.timeSignals.guess.minFloorSeconds,
+        lengthFallback * adaptiveConfig.timeSignals.guess.fractionOfMedian
+      );
+    }
+
+    if (timeTakenSeconds < guessThreshold) {
+      isGuess = true;
+      flags.push('GUESS');
+    }
+  }
+
+  // 2. Struggle detection: Relative to expected time budget
+  if (adaptiveConfig.timeSignals.struggle.enabled && question) {
+    const expectedTime =
+      question.medianAnswerTime ||
+      question.expectedTime ||
+      adaptiveConfig.timeSignals.struggle.fallbackExpectedSeconds;
+    const struggleThreshold = Math.max(
+      adaptiveConfig.timeSignals.struggle.minStruggleSeconds,
+      expectedTime * adaptiveConfig.timeSignals.struggle.multiplierOfExpected
+    );
+
+    if (timeTakenSeconds > struggleThreshold) {
+      isStruggle = true;
+      flags.push('STRUGGLE');
+    }
+  }
+
+  return { flags, isGuess, isStruggle };
+}
 
 export class PracticeService {
   private inFlightStarts = new Map<string, Promise<any>>();
@@ -133,10 +269,6 @@ export class PracticeService {
         throw new AppError("CRITICAL: No topics found for this course.", 404);
       }
 
-      const priorityTopic = adaptiveService.selectPriorityTopic(ratings);
-      const explorationStrategy = adaptiveService.determineExploration();
-      const targetRating = adaptiveService.calculateTargetRating(priorityTopic.eloRating, explorationStrategy);
-
       // Exclude questions already answered in recent sessions to promote variety
       const recentSessions = await practiceRepository.findSessionsByStudentPaginated(studentId, data.courseId, 3);
       const recentExcludedIds: string[] = [];
@@ -155,97 +287,57 @@ export class PracticeService {
         }
       }
 
-      const questionsServed: any[] = [];
-      const seenQuestionTexts = new Set<string>();
-      const seenQuestionIds = new Set<string>();
-
-      let remainingObjectives = objectiveCount;
-      let remainingTheory = theoryCount;
-
-      const consumeQuestions = (batch: any[]) => {
-        for (const question of batch) {
-          if (questionsServed.length >= allowedTotal) break;
-          const idStr = question._id.toString();
-          const norm = (question.questionText || '').trim().toLowerCase();
-          if (!seenQuestionIds.has(idStr) && !seenQuestionTexts.has(norm)) {
-            seenQuestionIds.add(idStr);
-            seenQuestionTexts.add(norm);
-
-            if (question.type === 'THEORY') {
-              remainingTheory = Math.max(0, remainingTheory - 1);
-            } else {
-              remainingObjectives = Math.max(0, remainingObjectives - 1);
+      // Calculate recent consecutive misses from the last completed session
+      let consecutiveMisses = 0;
+      if (recentSessions.length > 0) {
+        const lastSession = recentSessions[0];
+        if (lastSession.questionsServed && Array.isArray(lastSession.questionsServed)) {
+          for (let i = lastSession.questionsServed.length - 1; i >= 0; i--) {
+            const ans = lastSession.questionsServed[i];
+            if (ans.gradingStatus === 'GRADED') {
+              if (ans.correct === false) {
+                consecutiveMisses++;
+              } else if (ans.correct === true) {
+                break;
+              }
             }
-
-            questionsServed.push({
-              submissionId: `batch_${crypto.randomUUID()}`,
-              questionId: question._id,
-              topicId: question.topicId,
-              difficulty: question.eloRating || 1,
-              gradingStatus: 'PENDING',
-            });
           }
         }
-      };
-
-      const fetchFromTopic = async (topicId: string, neededMCQ: number, neededTheory: number) => {
-        if (neededMCQ <= 0 && neededTheory <= 0) return [];
-        const combinedExcludedIds = Array.from(new Set([...recentExcludedIds, ...seenQuestionIds]));
-        const combinedExcludedTexts = Array.from(new Set([...recentExcludedTexts, ...seenQuestionTexts]));
-
-        let batch = await adaptiveService.selectBatchQuestions(
-          topicId,
-          targetRating,
-          combinedExcludedIds,
-          neededMCQ,
-          neededTheory,
-          combinedExcludedTexts,
-        );
-
-        if (batch.length < (neededMCQ + neededTheory) && recentExcludedIds.length > 0) {
-          batch = await adaptiveService.selectBatchQuestions(
-            topicId,
-            targetRating,
-            Array.from(seenQuestionIds),
-            neededMCQ,
-            neededTheory,
-            Array.from(seenQuestionTexts),
-          );
-        }
-
-        return batch;
-      };
-
-      // 1. Initial attempt from priority topic
-      const initialBatch = await fetchFromTopic(priorityTopic.topicId, remainingObjectives, remainingTheory);
-      consumeQuestions(initialBatch);
-
-      // 2. If priority topic did not fulfill target, draw unique items from other topics in the course
-      if (questionsServed.length < allowedTotal) {
-        const otherTopics = ratings.filter((r) => r.topicId !== priorityTopic.topicId);
-        for (const otherTopic of otherTopics) {
-          if (questionsServed.length >= allowedTotal) break;
-          const moreBatch = await fetchFromTopic(otherTopic.topicId, remainingObjectives, remainingTheory);
-          consumeQuestions(moreBatch);
-        }
       }
 
-      // 3. If mixed quotas have deficits (e.g. out of theory but MCQs exist), fill deficit from any topic
-      if (questionsServed.length < allowedTotal) {
-        for (const r of ratings) {
-          if (questionsServed.length >= allowedTotal) break;
-          const deficit = allowedTotal - questionsServed.length;
-          const flexBatch = await adaptiveService.selectBatchQuestions(
-            r.topicId,
-            targetRating,
-            Array.from(seenQuestionIds),
-            deficit,
-            deficit,
-            Array.from(seenQuestionTexts),
-          );
-          consumeQuestions(flexBatch);
-        }
-      }
+      const strategy = getStrategy(data.strategy);
+      const selectionContext: QuestionSelectionContext = {
+        studentId,
+        courseId: data.courseId,
+        allowedTotal,
+        objectiveCount,
+        theoryCount,
+        questionType,
+        mode: resolvedMode,
+        ratings,
+        recentExcludedIds,
+        recentExcludedTexts,
+        consecutiveMisses,
+        random: createPRNG(data.seed),
+      };
+
+      const selectedResults = await strategy.selectQuestions(selectionContext);
+
+      const questionsServed: any[] = selectedResults.map((item) => ({
+        submissionId: `batch_${crypto.randomUUID()}`,
+        questionId: item.question._id,
+        topicId: item.question.topicId,
+        difficulty: item.question.eloRating || 1,
+        gradingStatus: 'PENDING',
+        flags: item.decisionLog.flags,
+        adaptiveDecision: {
+          strategy: item.decisionLog.strategy,
+          bucket: item.decisionLog.bucket,
+          targetElo: item.decisionLog.targetElo,
+          reason: item.decisionLog.reason,
+          flags: item.decisionLog.flags,
+        },
+      }));
 
       if (questionsServed.length < allowedTotal && questionsServed.length > 0 && !clampedMessage) {
         clampedMessage = `Only ${questionsServed.length} unique questions are currently available for this course. Your session has been prepared with all available unique items.`;
@@ -268,7 +360,17 @@ export class PracticeService {
           clampedMessage,
           resolvedMode,
         );
-      } catch (err: any) {
+      
+      if (session && selectedResults.length > 0) {
+        const decisionDocs = selectedResults.map((r) => ({
+          ...r.decisionLog,
+          sessionId: (session as any)._id,
+        }));
+        AdaptiveDecisionLog.insertMany(decisionDocs).catch((err) => {
+          console.warn('[AdaptiveDecisionLog] Failed to persist decision logs:', err);
+        });
+      }
+} catch (err: any) {
         if (err.code === 11000) {
           const existingActive = await practiceRepository.findActiveSession(studentId, data.courseId, resolvedMode);
           if (existingActive) {
@@ -359,6 +461,235 @@ export class PracticeService {
       nextQuestion: null, // Legacy fallback
     };
   }
+  
+  /**
+   * Submits answers for the current chunk in an adaptive practice session.
+   * - Evaluates soft time signals (GUESS, STRUGGLE)
+   * - Grades MCQs and updates topic Elo ratings (with scaled down K for guesses)
+   * - Updates Leitner spaced repetition review deck schedule
+   * - Re-runs adaptive selection for the next chunk using live sitting answers (miss-streak, rotation)
+   */
+  async submitChunkAnswers(studentId: string, sessionId: string, data: SubmitBatchAnswersDTO) {
+    const session = await practiceRepository.findById(sessionId);
+    const sessionStudentId = (session?.studentId?._id || session?.studentId)?.toString();
+    if (!session || sessionStudentId !== studentId.toString()) {
+      throw new AppError('Forbidden', 403);
+    }
+    if (session.status !== 'active') {
+      throw new AppError('Active session not found', 404);
+    }
+
+    const questionIds = (data.answers || []).map((a) => a.questionId);
+    const questions = await questionRepository.findManyByIds(questionIds);
+    const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
+
+    // 1. Process and record submitted chunk answers
+    for (const ans of data.answers) {
+      const item = session.questionsServed.find(
+        (q: any) => (q.questionId?._id || q.questionId).toString() === ans.questionId
+      );
+      if (!item) continue;
+
+      const qDoc = questionMap.get(ans.questionId);
+      item.selectedAnswer = ans.selectedAnswer;
+      item.writtenAnswer = ans.writtenAnswer;
+      item.timeTaken = ans.timeTaken || 0;
+      item.answeredAt = new Date();
+
+      if (ans.subPartAnswers && Array.isArray(ans.subPartAnswers)) {
+        item.subPartAnswers = ans.subPartAnswers.map((sp: any) => ({
+          partId: sp.partId,
+          label: sp.label,
+          writtenAnswer: sp.writtenAnswer,
+        }));
+      }
+
+      const isMcq = qDoc?.type === 'MULTIPLE_CHOICE' || (!qDoc && !!ans.selectedAnswer);
+      const isCorrect = isMcq && qDoc ? ans.selectedAnswer === qDoc.correctAnswer : false;
+
+      // Evaluate soft time signals (GUESS and STRUGGLE)
+      const { flags, isGuess } = evaluateTimeSignals(
+        qDoc || {},
+        item.timeTaken,
+        isMcq,
+        isCorrect
+      );
+      item.flags = Array.from(new Set([...(item.flags || []), ...flags]));
+
+      if (isMcq) {
+        item.correct = isCorrect;
+        item.score = isCorrect ? 1.0 : 0.0;
+        item.gradingStatus = 'GRADED';
+
+        const courseIdStr = (session.courseId?._id || session.courseId).toString();
+        const topicIdStr = (item.topicId?._id || item.topicId || qDoc?.topicId?._id || qDoc?.topicId)?.toString() || '';
+
+        // Update student topic Elo (with reduced K factor if guess detected)
+        await adaptiveService.processAnswer(
+          studentId,
+          courseIdStr,
+          topicIdStr,
+          ans.questionId,
+          isCorrect,
+          { isGuess }
+        );
+      }
+    }
+
+    session.questionsAnswered = session.questionsServed.filter(
+      (q: any) => q.selectedAnswer !== undefined || q.writtenAnswer !== undefined
+    ).length;
+
+    // 2. Check if more questions are needed in this session
+    const remainingToServe = session.totalQuestions - session.questionsServed.length;
+
+    if (remainingToServe > 0) {
+      const nextChunkSize = Math.min(adaptiveConfig.chunkSize, remainingToServe);
+
+      // Re-evaluate current sitting streak
+      let currentMissStreak = 0;
+      for (let i = session.questionsServed.length - 1; i >= 0; i--) {
+        const q = session.questionsServed[i];
+        if (q.gradingStatus === 'GRADED') {
+          if (q.correct === false) {
+            currentMissStreak++;
+          } else if (q.correct === true) {
+            break;
+          }
+        }
+      }
+
+      // Track recent topic sequence in this sitting to enforce rotation guard across chunks
+      const maxConsecutive = adaptiveConfig.rotationGuard.maxConsecutivePerTopic;
+      const recentTopicHistory = session.questionsServed
+        .map((q: any) => (q.topicId?._id || q.topicId)?.toString())
+        .filter(Boolean)
+        .slice(-maxConsecutive);
+
+      // Check due Leitner review cards
+      let dueReviewCards: any[] = [];
+      const courseIdStr = (session.courseId?._id || session.courseId).toString();
+      if (adaptiveConfig.leitner.enabled) {
+        dueReviewCards = await reviewDeckService.getDueCards(studentId, courseIdStr, 10);
+      }
+
+      const ratings = await adaptiveService.getStudentTopicRatings(studentId, courseIdStr);
+      const studentDoc = await studentRepository.findById(studentId);
+      const countdownInfo = resolveCountdownMode(studentDoc, courseIdStr);
+
+      const seenIds = session.questionsServed.map((q: any) => (q.questionId?._id || q.questionId).toString());
+      const seenTexts: string[] = [];
+
+      const chunkIndex = Math.floor(session.questionsServed.length / adaptiveConfig.chunkSize);
+      const chunkSeed = `${session.seed || 'seed'}_chunk_${chunkIndex}`;
+
+      const strategy = getStrategy(session.strategy);
+      const selectionContext: QuestionSelectionContext = {
+        studentId,
+        courseId: courseIdStr,
+        allowedTotal: nextChunkSize,
+        objectiveCount: nextChunkSize,
+        theoryCount: 0,
+        questionType: (session.questionTypeMix as any) || 'OBJECTIVE_ONLY',
+        mode: (session.mode as any) || 'quick',
+        ratings,
+        recentExcludedIds: seenIds,
+        recentExcludedTexts: seenTexts,
+        consecutiveMisses: currentMissStreak,
+        recentTopicHistory,
+        dueReviewCards,
+        countdownMode: countdownInfo.mode,
+        examDate: countdownInfo.examDate,
+        random: createPRNG(chunkSeed),
+        sessionId,
+      };
+
+      const selectedResults = await strategy.selectQuestions(selectionContext);
+
+      const newQuestionsServed: any[] = selectedResults.map((item) => ({
+        submissionId: `batch_${crypto.randomUUID()}`,
+        questionId: item.question._id,
+        topicId: item.question.topicId,
+        difficulty: item.question.eloRating || 1,
+        gradingStatus: 'PENDING',
+        flags: item.decisionLog.flags,
+        adaptiveDecision: {
+          strategy: item.decisionLog.strategy,
+          bucket: item.decisionLog.bucket,
+          targetElo: item.decisionLog.targetElo,
+          reason: item.decisionLog.reason,
+          flags: item.decisionLog.flags,
+        },
+      }));
+
+      session.questionsServed.push(...newQuestionsServed);
+
+      if (selectedResults.length > 0) {
+        const decisionDocs = selectedResults.map((r) => ({
+          ...r.decisionLog,
+          sessionId: (session as any)._id,
+        }));
+        AdaptiveDecisionLog.insertMany(decisionDocs).catch((err) => {
+          console.warn('[AdaptiveDecisionLog] Failed to persist decision logs:', err);
+        });
+      }
+
+      await session.save();
+
+      return {
+        session,
+        nextQuestions: newQuestionsServed,
+        isCompleted: false,
+      };
+    }
+
+    // 3. All questions served and answered -> Finalize or enqueue for grading
+    const uncompleted = session.questionsServed.filter(
+      (q: any) => q.gradingStatus === 'PENDING' || q.gradingStatus === 'FAILED'
+    );
+
+    if (uncompleted.length === 0) {
+      const correctCount = session.questionsServed.filter((q: any) => q.correct === true).length;
+      const totalCount = session.totalQuestions || session.questionsServed.length;
+      const finalScore = totalCount > 0 ? (correctCount / totalCount) * 100 : 0;
+
+      session.status = 'completed';
+      session.score = finalScore;
+      session.correctAnswers = correctCount;
+      session.endedAt = new Date();
+      session.trustScore = this.calculateTrustScore(session.antiCheatEvents || []);
+      await session.save();
+
+      scoreService.recordSessionScoreSnapshot(sessionId).catch((err) => {
+        console.warn(`[PracticeService] Failed to record ScoreSnapshot for session ${sessionId}:`, err);
+      });
+
+      return {
+        session,
+        nextQuestions: [],
+        isCompleted: true,
+      };
+    } else {
+      session.status = 'PENDING_GRADING';
+      session.endedAt = new Date();
+      session.trustScore = this.calculateTrustScore(session.antiCheatEvents || []);
+      await session.save();
+
+      await examQueue.add('finalizeExam', {
+        sessionId,
+        studentId,
+        answers: data.answers,
+      });
+
+      return {
+        session,
+        nextQuestions: [],
+        isCompleted: false,
+        isPendingGrading: true,
+      };
+    }
+  }
+
   async submitBatchAnswers(studentId: string, sessionId: string, data: SubmitBatchAnswersDTO) {
     const session = await practiceRepository.findById(sessionId);
     const sessionStudentId = (session?.studentId?._id || session?.studentId)?.toString();
@@ -460,6 +791,11 @@ export class PracticeService {
           },
           { returnDocument: 'after' }
         );
+        if (finalized) {
+          scoreService.recordSessionScoreSnapshot(sessionId).catch((err) => {
+            console.warn(`[PracticeService] Failed to record ScoreSnapshot for session ${sessionId}:`, err);
+          });
+        }
         return {
           session: finalized || session,
           requeued: false,

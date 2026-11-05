@@ -33,6 +33,14 @@ const PracticeAnswerSchema = new Schema(
     answeredAt: { type: Date, default: Date.now },
     aiExplanation: { type: String },
     explanationStatus: { type: String, enum: ['PENDING', 'READY', 'FAILED'] },
+    flags: [{ type: String }],
+    adaptiveDecision: {
+      strategy: { type: String },
+      bucket: { type: String },
+      targetElo: { type: Number },
+      reason: { type: String },
+      flags: [{ type: String }],
+    },
   },
   { _id: false }
 );
@@ -81,6 +89,8 @@ const PracticeSessionSchema = new Schema<IPracticeSessionDocument>(
     lateSubmission: { type: Boolean, default: false },
     questionTypeMix: { type: String, enum: ['MIXED', 'OBJECTIVE_ONLY', 'THEORY_ONLY'], default: 'MIXED' },
     mode: { type: String, enum: ['quick', 'mock', 'diagnostic'], default: 'quick', required: true },
+    strategy: { type: String, enum: ['random', 'baseline_elo', 'advanced_adaptive'], default: 'advanced_adaptive' },
+    seed: { type: String },
     clampedMessage: { type: String }, // Populated when totalQuestions was clamped by the level cap
     isArchived: { type: Boolean, default: false },
     archivedAt: { type: Date },

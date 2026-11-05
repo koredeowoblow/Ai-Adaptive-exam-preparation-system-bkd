@@ -17,6 +17,7 @@ export class AdaptiveService {
     topicId: string,
     questionId: string,
     isCorrect: boolean,
+    options?: { isGuess?: boolean; kFactorMultiplier?: number }
   ) {
     try {
       // 1. Atomic counters for question statistics - always guaranteed (fire-and-forget safe)
@@ -36,12 +37,10 @@ export class AdaptiveService {
         console.warn(`[ELO_WARN] Failed to increment mastery counters:`, err);
       });
 
-      // 2b. Queue into Spaced Repetition Review Deck if answered incorrectly
-      if (!isCorrect) {
-        reviewDeckService.recordIncorrectAnswer(studentId, questionId, courseId, topicId).catch((err) => {
-          console.warn(`[REVIEW_DECK_WARN] Failed to record incorrect answer for question ${questionId}:`, err);
-        });
-      }
+      // 2b. Synchronize with Spaced Repetition Review Deck (advance on correct, reset on incorrect)
+      reviewDeckService.recordAnswerReview(studentId, questionId, isCorrect, courseId, topicId).catch((err) => {
+        console.warn(`[REVIEW_DECK_WARN] Failed to record answer review for question ${questionId}:`, err);
+      });
 
       // 3. Elo Conditional Updates - bounded to 3 retries with exponential backoff
       const MAX_RETRIES = 3;
@@ -67,7 +66,12 @@ export class AdaptiveService {
           question.eloRating,
         );
 
-        const kStudent = freshRecord.confidence < 0.3 ? 64 : 32;
+        let kStudent = freshRecord.confidence < 0.3 ? 64 : 32;
+        if (options?.isGuess) {
+          kStudent = Math.max(4, Math.round(kStudent * (options.kFactorMultiplier ?? 0.2)));
+        } else if (options?.kFactorMultiplier !== undefined) {
+          kStudent = Math.max(4, Math.round(kStudent * options.kFactorMultiplier));
+        }
         const kQuestion = question.exposureCount < 20 ? 64 : 16;
         const actualResult = isCorrect ? 1 : 0;
 

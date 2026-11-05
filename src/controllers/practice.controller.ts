@@ -38,6 +38,14 @@ export class PracticeController {
     return sendResponse(res, 200, 'Events logged successfully', result);
   };
 
+  submitChunkAnswers = async (req: Request, res: Response) => {
+    // @ts-ignore
+    const studentId = req.user.id;
+    const sessionId = req.params.id as string;
+    const result = await practiceService.submitChunkAnswers(studentId, sessionId, req.body);
+    return sendResponse(res, 200, 'Chunk answers processed successfully', result);
+  };
+
   submitBatchAnswers = async (req: Request, res: Response) => {
     // @ts-ignore
     const studentId = req.user.id;

@@ -11,6 +11,8 @@ export class PracticeRepository {
     questionTypeMix?: string,
     clampedMessage?: string,
     mode: 'quick' | 'mock' | 'diagnostic' = 'quick',
+    strategy?: string,
+    seed?: string,
   ) {
     return PracticeSession.create({
       studentId,
@@ -20,6 +22,8 @@ export class PracticeRepository {
       timeBudget,
       questionTypeMix: (questionTypeMix ?? 'MIXED') as QuestionTypeMix,
       mode,
+      strategy: strategy as any,
+      seed,
       ...(clampedMessage ? { clampedMessage } : {}),
     });
   }

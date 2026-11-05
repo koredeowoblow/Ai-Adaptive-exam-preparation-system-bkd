@@ -7,6 +7,7 @@ import { adaptiveService } from '../services/adaptive.service';
 import { practiceService } from '../services/practice.service';
 import { groqProvider } from '../providers/groq.provider';
 import { PracticeSession } from '../models/practice.model';
+import { scoreService } from '../services/score.service';
 
 const isMock = env.REDIS_HOST === 'mock' || env.REDIS_HOST === 'none';
 
@@ -354,6 +355,11 @@ export const processExamJob = async (job: Job | any) => {
     );
 
     if (finalizedSession) {
+      try {
+        await scoreService.recordSessionScoreSnapshot(sessionId);
+      } catch (snapshotErr) {
+        console.warn(`[ExamWorker] Failed to record ScoreSnapshot for session ${sessionId}:`, snapshotErr);
+      }
       sessionFinalized = true;
       return { status: 'SUCCESS' };
     } else {
