@@ -73,6 +73,7 @@ export interface IAdaptiveConfig {
       fractionOfMedian: number;       // Answers under 25% of median time indicate potential guess
       fallbackMsPerChar: number;      // Length fallback: 40ms per character of question + options text
       minFloorSeconds: number;        // Minimum floor of 2.0s
+      minNonGuessCount: number;       // Minimum non-guess answers required before using avgAnswerTime
       reducedEloKMultiplier: number;  // Scale Elo K-factor down to 20% on suspected guess
     };
     struggle: {
@@ -101,6 +102,7 @@ export interface IAdaptiveConfig {
     revisionThresholdDays: number;    // <= 14 days switches from learning mode to revision mode
     mockSuggestionDays: number;        // <= 3 days surfaces mock exam suggestion
     decayHalfLifeDays: number;         // 7-day half-life for mastery decay weighting in revision
+    revisionDecayMultiplier: number;   // Coefficient for decay in revision priority (planned 1 + 2*decay)
   };
 
   /**
@@ -154,6 +156,7 @@ export const adaptiveConfig: IAdaptiveConfig = {
       fractionOfMedian: 0.25,
       fallbackMsPerChar: 40,
       minFloorSeconds: 2.0,
+      minNonGuessCount: 5,
       reducedEloKMultiplier: 0.2,
     },
     struggle: {
@@ -176,6 +179,7 @@ export const adaptiveConfig: IAdaptiveConfig = {
     revisionThresholdDays: 14,
     mockSuggestionDays: 3,
     decayHalfLifeDays: 7,
+    revisionDecayMultiplier: 2.0,
   },
 
   recentSessionsToExclude: 3,

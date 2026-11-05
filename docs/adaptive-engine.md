@@ -115,11 +115,12 @@ Client-reported `timeTaken` cannot be treated as an absolute punitive metric bec
 
 ### 7.2 Question-Relative Guess Detection (MCQ Only)
 A fixed 4-second cutoff misclassifies fast recall on short questions and misses guesses on 200-word reading passages. The engine calculates an item-specific threshold:
-- If `medianAnswerTime` exists on the question:
-  $$\text{Threshold}_{\text{guess}} = \max\left(2.0\text{s}, \, \text{medianAnswerTime} \times 0.25\right)$$
-- If no historical median exists:
-  $$\text{LengthFallback} = \frac{\text{CharCount}(\text{Prompt} + \text{Options}) \times 40\text{ms}}{1000}$$
-  $$\text{Threshold}_{\text{guess}} = \max\left(2.0\text{s}, \, \text{LengthFallback} \times 0.25\right)$$
+- **Empirical Baseline:** If `avgAnswerTime` exists and the item has sufficient clean observations (`nonGuessCount >= minNonGuessCount`, default 5), or if a historical `medianAnswerTime` is recorded:
+  $\text{BaselineTime} = \text{avgAnswerTime} \quad (\text{if } \text{nonGuessCount} \ge 5) \quad \text{else } \text{medianAnswerTime}$
+  $\text{Threshold}_{\text{guess}} = \max\left(2.0\text{s}, \, \text{BaselineTime} \times 0.25\right)$
+- **Length Fallback:** If insufficient answer observations exist (< 5 non-guess submissions), the engine derives a fallback from prompt and options reading length:
+  $\text{LengthFallback} = \frac{\text{CharCount}(\text{Prompt} + \text{Options}) \times 40\text{ms}}{1000}$
+  $\text{Threshold}_{\text{guess}} = \max\left(2.0\text{s}, \, \text{LengthFallback} \times 0.25\right)$
 
 If an answer is **incorrect** and submitted under this threshold:
 - The answer is tagged with the `'GUESS'` flag.
@@ -178,7 +179,10 @@ Where:
 - $\text{DecayFactor}_i = 1 - e^{-\lambda \cdot t_{\text{days}}}$ with a 7-day half-life ($\lambda = \frac{\ln(2)}{7}$).
 - If a topic has never been practiced, $\text{DecayFactor}_i = 1.0$.
 
-Topics with heavy syllabus weight that have not been practiced recently are elevated to the front of revision sessions to prevent pre-exam memory decay.
+Topics with heavy syllabus weight that have not been practiced recently are elevated to the front of revision sessions to prevent pre-exam memory decay. The coefficient `revisionDecayMultiplier = 2.0` scales the relative boost given to decayed topics ($1.0 + 2.0 \cdot \text{DecayFactor}$).
+
+> [!NOTE] Modeling Assumptions
+> The 7-day half-life for revision decay ($\lambda_{\text{rev}} = \frac{\ln(2)}{7}$) and the 21-day half-life for semester score decay ($\lambda_{\text{score}} = \frac{\ln(2)}{21}$) are explicitly configured modeling assumptions. They model the empirical contrast between rapid working-memory retrieval decay in the final 14-day pre-exam countdown sprint versus broader conceptual retention over a full university semester. Both parameters are isolated in `adaptive.config.ts` and `examScore.config.ts` for empirical calibration against future post-exam student validation data.
 
 ---
 

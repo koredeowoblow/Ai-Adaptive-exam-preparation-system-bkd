@@ -221,3 +221,4 @@ The endpoint enforces strict security and state transition constraints:
 | **403 Forbidden** | `Forbidden` | Authenticated student ID does not match the session owner (`session.studentId`). |
 | **404 Not Found** | `Session not found` | The `:id` does not match any existing practice session. |
 | **409 Conflict** | `Concurrent chunk submission detected or chunk already processed` | Concurrent requests detected via atomic Compare-And-Swap (`chunkSequence`). |
+

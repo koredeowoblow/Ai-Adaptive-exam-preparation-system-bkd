@@ -4,6 +4,8 @@ import { practiceRepository } from '../src/repositories/practice.repository';
 import { questionRepository } from '../src/repositories/question.repository';
 import { studentRepository } from '../src/repositories/student.repository';
 import { adaptiveService } from '../src/services/adaptive.service';
+import { masteryService } from '../src/services/mastery.service';
+import { masteryRepository } from '../src/repositories/mastery.repository';
 import { scoreService } from '../src/services/score.service';
 import { reviewDeckService } from '../src/services/reviewDeck.service';
 import { AdaptiveDecisionLog } from '../src/models/adaptiveDecisionLog.model';
@@ -15,6 +17,8 @@ jest.mock('../src/repositories/practice.repository');
 jest.mock('../src/repositories/question.repository');
 jest.mock('../src/repositories/student.repository');
 jest.mock('../src/services/adaptive.service');
+jest.mock('../src/services/mastery.service');
+jest.mock('../src/repositories/mastery.repository');
 jest.mock('../src/services/score.service');
 jest.mock('../src/services/reviewDeck.service');
 jest.mock('../src/models/practice.model');
@@ -180,16 +184,62 @@ describe('Chunked Adaptive Serving, Rating Single-Update Proof & Hardening Integ
   });
 
   describe('2. Rating Update Exactness Proof (Single Update & No Double Counting)', () => {
-    it('proves each answer updates student Elo exactly once and does not double-count during exam finalization', async () => {
+    it('uses real adaptiveService to prove MasteryRecord and Question Elo change exactly once by expected numerical delta (+32 / -32)', async () => {
       const q1Id = new mongoose.Types.ObjectId();
-      const q2Id = new mongoose.Types.ObjectId();
 
-      const questions = [
-        { _id: q1Id, topicId: topicA, eloRating: 1000, type: 'MULTIPLE_CHOICE', correctAnswer: 'A', questionText: 'Q1' },
-        { _id: q2Id, topicId: topicA, eloRating: 1000, type: 'MULTIPLE_CHOICE', correctAnswer: 'B', questionText: 'Q2' },
-      ];
+      const statefulMastery: any = {
+        _id: new mongoose.Types.ObjectId(),
+        studentId,
+        courseId,
+        topicId: topicA,
+        eloRating: 1000,
+        confidence: 0,
+        questionsAttempted: 0,
+        questionsCorrect: 0,
+      };
 
-      (questionRepository.findManyByIds as jest.Mock).mockResolvedValue(questions);
+      const statefulQuestion: any = {
+        _id: q1Id,
+        topicId: topicA,
+        eloRating: 1000,
+        exposureCount: 0,
+        timesAnswered: 0,
+        timesCorrect: 0,
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'A',
+        questionText: 'Q1',
+      };
+
+      // Wire real AdaptiveService.processAnswer implementation
+      const actualAdaptive = jest.requireActual('../src/services/adaptive.service').adaptiveService;
+      (adaptiveService.processAnswer as jest.Mock).mockImplementation((...args) =>
+        actualAdaptive.processAnswer.apply(actualAdaptive, args)
+      );
+
+      (masteryService.getOrCreateRecord as jest.Mock).mockResolvedValue(statefulMastery);
+      (masteryRepository.incrementAnswerCounters as jest.Mock).mockImplementation(() => {
+        statefulMastery.questionsAttempted++;
+        return Promise.resolve();
+      });
+      (masteryRepository.updateEloConditionally as jest.Mock).mockImplementation((id, oldElo, newElo, conf) => {
+        statefulMastery.eloRating = newElo;
+        statefulMastery.confidence = conf;
+        return Promise.resolve({ modifiedCount: 1 });
+      });
+
+      (questionRepository.findManyByIds as jest.Mock).mockResolvedValue([statefulQuestion]);
+      (questionRepository.findByIdDirect as jest.Mock).mockImplementation((id) => {
+        if (id.toString() === q1Id.toString()) return Promise.resolve(statefulQuestion);
+        return Promise.resolve(null);
+      });
+      (questionRepository.updateEloConditionally as jest.Mock).mockImplementation((id, oldElo, newElo) => {
+        if (id.toString() === q1Id.toString()) {
+          statefulQuestion.eloRating = newElo;
+          return Promise.resolve({ modifiedCount: 1 });
+        }
+        return Promise.resolve({ modifiedCount: 0 });
+      });
+      (questionRepository.incrementAnswerCounters as jest.Mock).mockResolvedValue(undefined);
 
       const mockSession: any = {
         _id: sessionId,
@@ -197,12 +247,11 @@ describe('Chunked Adaptive Serving, Rating Single-Update Proof & Hardening Integ
         courseId,
         status: 'active',
         startedAt: new Date(),
-        totalQuestions: 2,
+        totalQuestions: 1,
         chunkSequence: 0,
         antiCheatEvents: [],
         questionsServed: [
-          { questionId: questions[0], topicId: topicA, difficulty: 1000, gradingStatus: 'PENDING', flags: [] },
-          { questionId: questions[1], topicId: topicA, difficulty: 1000, gradingStatus: 'PENDING', flags: [] },
+          { questionId: statefulQuestion, topicId: topicA, difficulty: 1000, gradingStatus: 'PENDING', flags: [] },
         ],
         save: jest.fn().mockResolvedValue(true),
         toObject: function() { return JSON.parse(JSON.stringify(this)); },
@@ -211,16 +260,23 @@ describe('Chunked Adaptive Serving, Rating Single-Update Proof & Hardening Integ
       (practiceRepository.findById as jest.Mock).mockResolvedValue(mockSession);
       (PracticeSession.findOneAndUpdate as jest.Mock).mockResolvedValue(mockSession);
 
-      // Submit chunk with Q1 and Q2
+      // Initial ratings: Student = 1000, Question = 1000
+      expect(statefulMastery.eloRating).toBe(1000);
+      expect(statefulQuestion.eloRating).toBe(1000);
+
+      // Submit chunk with Q1 answered correctly
+      // Expected math: P(expected) = 1/(1+10^0) = 0.50
+      // Student: K = 64 (confidence < 0.3) -> delta = 64 * (1 - 0.50) = +32 -> new Elo = 1032
+      // Question: K = 64 (exposure < 20) -> delta = 64 * ((1-1) - (1-0.50)) = -32 -> new Elo = 968
       await practiceService.submitChunkAnswers(studentId, sessionId, {
-        answers: [
-          { questionId: q1Id.toString(), selectedAnswer: 'A', timeTaken: 20 },
-          { questionId: q2Id.toString(), selectedAnswer: 'Wrong', timeTaken: 20 },
-        ],
+        answers: [{ questionId: q1Id.toString(), selectedAnswer: 'A', timeTaken: 20 }],
       });
 
-      // Assert adaptiveService.processAnswer was called exactly twice (once per question in chunk)
-      expect(adaptiveService.processAnswer).toHaveBeenCalledTimes(2);
+      // Verify numerical rating updates changed by exact delta
+      expect(statefulMastery.eloRating).toBe(1032);
+      expect(statefulQuestion.eloRating).toBe(968);
+      expect(mockSession.questionsServed[0].ratingApplied).toBe(true);
+      expect(mockSession.questionsServed[0].gradingStatus).toBe('GRADED');
 
       // Now simulate exam.job running to finalize the session
       mockSession.status = 'PENDING_GRADING';
@@ -228,20 +284,72 @@ describe('Chunked Adaptive Serving, Rating Single-Update Proof & Hardening Integ
         data: {
           sessionId,
           studentId,
-          answers: [
-            { questionId: q1Id.toString(), selectedAnswer: 'A', timeTaken: 20 },
-            { questionId: q2Id.toString(), selectedAnswer: 'Wrong', timeTaken: 20 },
-          ],
+          answers: [{ questionId: q1Id.toString(), selectedAnswer: 'A', timeTaken: 20 }],
         },
       };
 
       await processExamJob(fakeJob);
 
-      // Verify already-graded questions are NOT passed to processBatchAnswers
+      // Verify already-graded question is NOT re-processed into batchAdaptiveAnswers
       expect(adaptiveService.processBatchAnswers).not.toHaveBeenCalled();
 
-      // Overall Elo updates remain exactly 2 across the entire lifecycle
-      expect(adaptiveService.processAnswer).toHaveBeenCalledTimes(2);
+      // Ratings must remain strictly at 1032 and 968 (no double counting!)
+      expect(statefulMastery.eloRating).toBe(1032);
+      expect(statefulQuestion.eloRating).toBe(968);
+
+      // Simulate a BullMQ retry of the finalization job
+      await processExamJob(fakeJob);
+      expect(statefulMastery.eloRating).toBe(1032);
+      expect(statefulQuestion.eloRating).toBe(968);
+    });
+
+    it('recovers cleanly when next-chunk selection throws and returns the next chunk on retry without re-applying ratings', async () => {
+      const chunk1Q = { _id: new mongoose.Types.ObjectId(), topicId: topicA, eloRating: 1000, type: 'MULTIPLE_CHOICE' };
+      const chunk2Q = { _id: new mongoose.Types.ObjectId(), topicId: topicB, eloRating: 950, type: 'MULTIPLE_CHOICE' };
+
+      const mockSession: any = {
+        _id: sessionId,
+        studentId,
+        courseId,
+        status: 'active',
+        totalQuestions: 2,
+        chunkSequence: 1, // Already incremented by first attempt
+        questionsAnswered: 1,
+        antiCheatEvents: [],
+        strategy: 'advanced_adaptive',
+        questionsServed: [
+          {
+            submissionId: 'sub_1',
+            questionId: chunk1Q,
+            topicId: topicA,
+            difficulty: 1000,
+            selectedAnswer: 'A',
+            gradingStatus: 'GRADED',
+            ratingApplied: true, // Ratings already applied!
+            correct: true,
+            score: 1.0,
+            flags: [],
+          },
+        ],
+        save: jest.fn().mockResolvedValue(true),
+        toObject: function() { return JSON.parse(JSON.stringify(this)); },
+      };
+
+      (practiceRepository.findById as jest.Mock).mockResolvedValue(mockSession);
+      (PracticeSession.findOneAndUpdate as jest.Mock).mockResolvedValue(mockSession);
+      (questionRepository.findManyByIds as jest.Mock).mockResolvedValue([chunk1Q]);
+      (questionRepository.findManyOptimalQuestions as jest.Mock).mockResolvedValue([chunk2Q]);
+      (studentRepository.findById as jest.Mock).mockResolvedValue({ _id: studentId });
+      (adaptiveService.getStudentTopicRatings as jest.Mock).mockResolvedValue(ratings);
+
+      // Client retries submission with the same answer for chunk 1
+      const retryResponse = await practiceService.submitChunkAnswers(studentId, sessionId, {
+        answers: [{ questionId: chunk1Q._id.toString(), selectedAnswer: 'A', timeTaken: 20 }],
+      });
+
+      // Verify it recovers cleanly, does not throw 400/409, and serves the next chunk
+      expect(retryResponse.isCompleted).toBe(false);
+      expect(retryResponse.nextQuestions.length).toBe(1);
     });
   });
 

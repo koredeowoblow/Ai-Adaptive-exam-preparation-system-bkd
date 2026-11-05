@@ -383,6 +383,39 @@ describe('Chunk A & B: Adaptive Question Selection Engine, Time Signals, Leitner
       expect(result.flags).not.toContain('GUESS');
     });
 
+    it('uses avgAnswerTime when nonGuessCount >= minNonGuessCount (5)', () => {
+      const qWithSufficientAvg = {
+        questionText: 'Question text for average answer time testing',
+        options: [{ text: 'A' }, { text: 'B' }],
+        avgAnswerTime: 40,
+        nonGuessCount: 6, // >= 5
+      };
+      // 40s * 0.25 = 10s threshold. 8s submitted -> GUESS
+      const result = evaluateTimeSignals(qWithSufficientAvg, 8, true, false);
+      expect(result.isGuess).toBe(true);
+      expect(result.flags).toContain('GUESS');
+
+      // 15s submitted -> not guess
+      const normal = evaluateTimeSignals(qWithSufficientAvg, 15, true, false);
+      expect(normal.isGuess).toBe(false);
+    });
+
+    it('falls back to text length when nonGuessCount < minNonGuessCount (5) even if avgAnswerTime is present', () => {
+      const qWithInsufficientCount = {
+        questionText: 'Short prompt',
+        options: [{ text: 'A' }, { text: 'B' }],
+        avgAnswerTime: 80, // High avg, but only 2 answers!
+        nonGuessCount: 2,  // < 5 -> Must ignore 80s and use length fallback!
+      };
+      // Length fallback is around minFloorSeconds (2.0s).
+      // If 80s were used, threshold would be 20s, and 5s would be flagged as GUESS.
+      // But because nonGuessCount < 5, length fallback gives floor of 2.0s.
+      // So 5s is NOT flagged as guess!
+      const result = evaluateTimeSignals(qWithInsufficientCount, 5, true, false);
+      expect(result.isGuess).toBe(false);
+      expect(result.flags).not.toContain('GUESS');
+    });
+
     it('falls back to text length when medianAnswerTime is absent', () => {
       const questionWithoutMedian = {
         questionText: 'This is a test question with moderate length to check length fallback math.',

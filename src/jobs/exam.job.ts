@@ -162,7 +162,7 @@ export const processExamJob = async (job: Job | any) => {
           existingAns.gradingStatus = 'PENDING';
         }
       } else {
-        const alreadyGraded = existingAns.gradingStatus === 'GRADED';
+        const alreadyGraded = existingAns.gradingStatus === 'GRADED' || existingAns.ratingApplied === true;
         const isCorrect = question.correctAnswer === ans.selectedAnswer;
         existingAns.selectedAnswer = ans.selectedAnswer;
         existingAns.correct = isCorrect;

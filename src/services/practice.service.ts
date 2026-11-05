@@ -102,13 +102,31 @@ export function evaluateTimeSignals(
     return { flags, isGuess, isStruggle };
   }
 
-  // 1. Guess detection: MCQ only, relative to question's median or length fallback
+  // Determine empirical baseline answer time (avgAnswerTime requiring nonGuessCount >= minNonGuessCount, or medianAnswerTime)
+  const minNonGuess = adaptiveConfig.timeSignals.guess.minNonGuessCount ?? 5;
+  const hasEmpiricalAvg =
+    question &&
+    typeof question.avgAnswerTime === 'number' &&
+    question.avgAnswerTime > 0 &&
+    (question.nonGuessCount ?? 0) >= minNonGuess;
+  const hasMedian =
+    question &&
+    typeof question.medianAnswerTime === 'number' &&
+    question.medianAnswerTime > 0;
+
+  const empiricalBaseline = hasEmpiricalAvg
+    ? question.avgAnswerTime
+    : hasMedian
+      ? question.medianAnswerTime
+      : null;
+
+  // 1. Guess detection: MCQ only, relative to empirical answer time (when sufficient observations exist) or length fallback
   if (isMcq && !isCorrect && adaptiveConfig.timeSignals.guess.enabled) {
     let guessThreshold = adaptiveConfig.timeSignals.guess.minFloorSeconds;
-    if (question && question.medianAnswerTime && question.medianAnswerTime > 0) {
+    if (empiricalBaseline && empiricalBaseline > 0) {
       guessThreshold = Math.max(
         adaptiveConfig.timeSignals.guess.minFloorSeconds,
-        question.medianAnswerTime * adaptiveConfig.timeSignals.guess.fractionOfMedian
+        empiricalBaseline * adaptiveConfig.timeSignals.guess.fractionOfMedian
       );
     } else if (question) {
       const charCount =
@@ -127,10 +145,10 @@ export function evaluateTimeSignals(
     }
   }
 
-  // 2. Struggle detection: Relative to expected time budget
+  // 2. Struggle detection: Relative to expected or empirical time budget
   if (adaptiveConfig.timeSignals.struggle.enabled && question) {
     const expectedTime =
-      question.medianAnswerTime ||
+      empiricalBaseline ||
       question.expectedTime ||
       adaptiveConfig.timeSignals.struggle.fallbackExpectedSeconds;
     const struggleThreshold = Math.max(
@@ -586,95 +604,132 @@ export class PracticeService {
       (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
     );
 
-    if (uncompletedServed.length === 0) {
+    // Check for recovery retry: if all currently served items are answered, determine if submitted answers match the most recently answered chunk
+    const answeredItems = (session.questionsServed || []).filter(
+      (q: any) => q.selectedAnswer !== undefined || q.writtenAnswer !== undefined
+    );
+    const lastChunkSlice = answeredItems.slice(-adaptiveConfig.chunkSize);
+    const lastChunkIds = new Set(lastChunkSlice.map((q: any) => (q.questionId?._id || q.questionId).toString()));
+    const isRetryOfLastChunk =
+      uncompletedServed.length === 0 &&
+      data.answers.length > 0 &&
+      data.answers.every((a) => lastChunkIds.has(a.questionId));
+
+    if (uncompletedServed.length === 0 && !isRetryOfLastChunk) {
       throw new AppError('Current chunk has already been submitted', 400);
     }
 
-    const uncompletedIds = new Set(
-      uncompletedServed.map((q: any) => (q.questionId?._id || q.questionId).toString())
-    );
-
-    // Verify each submitted answer matches an unanswered question in the active chunk and has valid timeTaken
-    for (const ans of data.answers) {
-      if (!uncompletedIds.has(ans.questionId)) {
-        throw new AppError('Submitted answers must strictly match currently served unanswered questions in this chunk', 400);
+    // Verify each submitted answer matches an unanswered question in the active chunk and has valid timeTaken (if not a recovery retry)
+    if (!isRetryOfLastChunk) {
+      const uncompletedIds = new Set(
+        uncompletedServed.map((q: any) => (q.questionId?._id || q.questionId).toString())
+      );
+      for (const ans of data.answers) {
+        if (!uncompletedIds.has(ans.questionId)) {
+          throw new AppError('Submitted answers must strictly match currently served unanswered questions in this chunk', 400);
+        }
+        if (ans.timeTaken !== undefined && (typeof ans.timeTaken !== 'number' || ans.timeTaken < 0 || ans.timeTaken > 7200)) {
+          throw new AppError('Invalid timeTaken: must be a positive integer of seconds (max 7200s)', 400);
+        }
       }
-      if (ans.timeTaken !== undefined && (typeof ans.timeTaken !== 'number' || ans.timeTaken < 0 || ans.timeTaken > 7200)) {
-        throw new AppError('Invalid timeTaken: must be a positive integer of seconds (max 7200s)', 400);
-      }
-    }
 
-    // Atomic chunk sequence CAS to prevent concurrent requests from generating duplicate chunks
-    const currentSeq = session.chunkSequence || 0;
-    const casLock = await PracticeSession.findOneAndUpdate(
-      { _id: sessionId, status: 'active', chunkSequence: currentSeq },
-      { $inc: { chunkSequence: 1 } },
-      { returnDocument: 'after' }
-    );
-    if (!casLock) {
-      throw new AppError('Concurrent chunk submission detected or chunk already processed', 409);
+      // Atomic chunk sequence CAS to prevent concurrent requests from generating duplicate chunks
+      const currentSeq = session.chunkSequence || 0;
+      const casLock = await PracticeSession.findOneAndUpdate(
+        { _id: sessionId, status: 'active', chunkSequence: currentSeq },
+        { $inc: { chunkSequence: 1 } },
+        { returnDocument: 'after' }
+      );
+      if (!casLock) {
+        throw new AppError('Concurrent chunk submission detected or chunk already processed', 409);
+      }
     }
 
     const questionIds = data.answers.map((a) => a.questionId);
     const questions = await questionRepository.findManyByIds(questionIds);
     const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
 
-    // 1. Process and record submitted chunk answers
-    for (const ans of data.answers) {
-      const item = session.questionsServed.find(
-        (q: any) => (q.questionId?._id || q.questionId).toString() === ans.questionId
-      );
-      if (!item) continue;
-
-      const qDoc = questionMap.get(ans.questionId);
-      item.selectedAnswer = ans.selectedAnswer;
-      item.writtenAnswer = ans.writtenAnswer;
-      item.timeTaken = ans.timeTaken || 0;
-      item.answeredAt = new Date();
-
-      if (ans.subPartAnswers && Array.isArray(ans.subPartAnswers)) {
-        item.subPartAnswers = ans.subPartAnswers.map((sp: any) => ({
-          partId: sp.partId,
-          label: sp.label,
-          writtenAnswer: sp.writtenAnswer,
-        }));
-      }
-
-      const isMcq = qDoc?.type === 'MULTIPLE_CHOICE' || (!qDoc && !!ans.selectedAnswer);
-      const isCorrect = isMcq && qDoc ? ans.selectedAnswer === qDoc.correctAnswer : false;
-
-      // Evaluate soft time signals (GUESS and STRUGGLE)
-      const { flags, isGuess } = evaluateTimeSignals(
-        qDoc || {},
-        item.timeTaken,
-        isMcq,
-        isCorrect
-      );
-      item.flags = Array.from(new Set([...(item.flags || []), ...flags]));
-
-      if (isMcq) {
-        item.correct = isCorrect;
-        item.score = isCorrect ? 1.0 : 0.0;
-        item.gradingStatus = 'GRADED';
-
-        const courseIdStr = (session.courseId?._id || session.courseId).toString();
-        const topicIdStr = (item.topicId?._id || item.topicId || qDoc?.topicId?._id || qDoc?.topicId)?.toString() || '';
-
-        // Update student topic Elo (with reduced K factor if guess detected, pass timeTaken)
-        await adaptiveService.processAnswer(
-          studentId,
-          courseIdStr,
-          topicIdStr,
-          ans.questionId,
-          isCorrect,
-          { isGuess, timeTaken: item.timeTaken }
+    // 1. Process and record submitted chunk answers (only if not already processed on retry)
+    if (!isRetryOfLastChunk) {
+      // Step 1a: Record answers, evaluate time signals, and mark items GRADED atomically first
+      for (const ans of data.answers) {
+        const item = session.questionsServed.find(
+          (q: any) => (q.questionId?._id || q.questionId).toString() === ans.questionId
         );
-      }
-    }
+        if (!item) continue;
 
-    session.questionsAnswered = session.questionsServed.filter(
-      (q: any) => q.selectedAnswer !== undefined || q.writtenAnswer !== undefined
-    ).length;
+        const qDoc = questionMap.get(ans.questionId);
+        item.selectedAnswer = ans.selectedAnswer;
+        item.writtenAnswer = ans.writtenAnswer;
+        item.timeTaken = ans.timeTaken || 0;
+        item.answeredAt = new Date();
+
+        if (ans.subPartAnswers && Array.isArray(ans.subPartAnswers)) {
+          item.subPartAnswers = ans.subPartAnswers.map((sp: any) => ({
+            partId: sp.partId,
+            label: sp.label,
+            writtenAnswer: sp.writtenAnswer,
+          }));
+        }
+
+        const isMcq = qDoc?.type === 'MULTIPLE_CHOICE' || (!qDoc && !!ans.selectedAnswer);
+        const isCorrect = isMcq && qDoc ? ans.selectedAnswer === qDoc.correctAnswer : false;
+
+        // Evaluate soft time signals (GUESS and STRUGGLE)
+        const { flags, isGuess } = evaluateTimeSignals(
+          qDoc || {},
+          item.timeTaken,
+          isMcq,
+          isCorrect
+        );
+        item.flags = Array.from(new Set([...(item.flags || []), ...flags]));
+
+        if (isMcq) {
+          item.correct = isCorrect;
+          item.score = isCorrect ? 1.0 : 0.0;
+          item.gradingStatus = 'GRADED';
+        }
+      }
+
+      session.questionsAnswered = session.questionsServed.filter(
+        (q: any) => q.selectedAnswer !== undefined || q.writtenAnswer !== undefined
+      ).length;
+
+      // Atomically persist GRADED state to database before executing rating updates
+      await session.save();
+
+      // Step 1b: At-most-once rating updates (skip if ratingApplied is already true)
+      for (const ans of data.answers) {
+        const item = session.questionsServed.find(
+          (q: any) => (q.questionId?._id || q.questionId).toString() === ans.questionId
+        );
+        if (!item) continue;
+
+        const qDoc = questionMap.get(ans.questionId);
+        const isMcq = qDoc?.type === 'MULTIPLE_CHOICE' || (!qDoc && !!ans.selectedAnswer);
+        const isCorrect = item.correct === true;
+        const isGuess = (item.flags || []).includes('GUESS');
+
+        if (isMcq && !item.ratingApplied) {
+          const courseIdStr = (session.courseId?._id || session.courseId).toString();
+          const topicIdStr = (item.topicId?._id || item.topicId || qDoc?.topicId?._id || qDoc?.topicId)?.toString() || '';
+
+          // Mark ratingApplied = true before calling adaptiveService to prevent double-updates
+          item.ratingApplied = true;
+
+          await adaptiveService.processAnswer(
+            studentId,
+            courseIdStr,
+            topicIdStr,
+            ans.questionId,
+            isCorrect,
+            { isGuess, timeTaken: item.timeTaken }
+          );
+        }
+      }
+
+      await session.save();
+    }
 
     // 2. Check if more questions are needed in this session
     const remainingToServe = session.totalQuestions - session.questionsServed.length;

@@ -341,7 +341,8 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
         : 30; // 30 days default if never attempted
       const decayFactor = Math.max(0, 1 - Math.exp(-lambda * daysSinceAttempt));
       const weaknessFactor = Math.max(0, (2000 - r.eloRating) / 1000);
-      const priority = Math.max(0, weight * (1.0 + 2.0 * decayFactor) * weaknessFactor);
+      const decayMult = adaptiveConfig.countdown.revisionDecayMultiplier ?? 2.0;
+      const priority = Math.max(0, weight * (1.0 + decayMult * decayFactor) * weaknessFactor);
 
       if (priority > highestPriority) {
         highestPriority = priority;
