@@ -34,3 +34,7 @@ uploads/
 .DS_Store
 Thumbs.db
 .agent
+
+# Reports (except final simulation outputs)
+reports/
+!reports/simulation/

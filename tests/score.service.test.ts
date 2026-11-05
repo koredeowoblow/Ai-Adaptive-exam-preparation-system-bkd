@@ -7,6 +7,7 @@ import { MasteryRecord } from '../src/models/mastery.model';
 import { PracticeSession } from '../src/models/practice.model';
 import { ScoreSnapshot } from '../src/models/scoreSnapshot.model';
 import { scoreSnapshotRepository } from '../src/repositories/scoreSnapshot.repository';
+import { examQueue } from '../src/jobs/exam.job';
 import mongoose from 'mongoose';
 
 jest.mock('../src/models/topic.model');
@@ -15,6 +16,11 @@ jest.mock('../src/models/question.model');
 jest.mock('../src/models/mastery.model');
 jest.mock('../src/models/practice.model');
 jest.mock('../src/models/scoreSnapshot.model');
+jest.mock('../src/jobs/exam.job', () => ({
+  examQueue: {
+    add: jest.fn(),
+  },
+}));
 
 describe('ScoreService & LASUSTECH Scoring Engine', () => {
   const dummyCourseId = new mongoose.Types.ObjectId().toString();
@@ -518,7 +524,7 @@ describe('ScoreService & LASUSTECH Scoring Engine', () => {
       expect(scoreSnapshotRepository.saveSnapshot).toHaveBeenCalledTimes(2);
     });
 
-    it('reconcileMissingSnapshots: lazily creates snapshots for completed sessions missing records', async () => {
+    it('reconcileMissingSnapshots: enqueues BullMQ retry jobs for completed sessions missing records', async () => {
       const sess1Id = new mongoose.Types.ObjectId();
       const sess2Id = new mongoose.Types.ObjectId();
 
@@ -534,11 +540,54 @@ describe('ScoreService & LASUSTECH Scoring Engine', () => {
         return null;
       });
 
-      const recordSpy = jest.spyOn(scoreService, 'recordSessionScoreSnapshot').mockResolvedValue({ _id: 'snap2' } as any);
+      const queueSpy = jest.spyOn(examQueue, 'add').mockResolvedValue({ id: 'job_snap' } as any);
 
-      const createdCount = await scoreService.reconcileMissingSnapshots(dummyStudentId, dummyCourseId);
-      expect(createdCount).toBe(1);
-      expect(recordSpy).toHaveBeenCalledWith(sess2Id.toString());
+      const queuedCount = await scoreService.reconcileMissingSnapshots(dummyStudentId, dummyCourseId);
+      expect(queuedCount).toBe(1);
+      expect(queueSpy).toHaveBeenCalledWith(
+        'recordScoreSnapshotRetry',
+        expect.objectContaining({
+          sessionId: sess2Id.toString(),
+          studentId: dummyStudentId,
+          isReconciliation: true,
+        }),
+        expect.any(Object)
+      );
+    });
+
+    it('recordSessionScoreSnapshot: sets reconstructed: true when rebuilding past snapshots', async () => {
+      const sessId = new mongoose.Types.ObjectId();
+      const pastEndedAt = new Date(Date.now() - 3600000);
+      (PracticeSession.findById as jest.Mock).mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: sessId,
+          status: 'completed',
+          studentId: new mongoose.Types.ObjectId(dummyStudentId),
+          courseId: new mongoose.Types.ObjectId(dummyCourseId),
+          endedAt: pastEndedAt,
+        }),
+      });
+
+      jest.spyOn(scoreService, 'calculateSubjectScore').mockResolvedValue({
+        predictedScore: 78.5,
+        confidenceRange: { min: 72, max: 84, margin: 6 },
+        gradeBand: { letter: 'A', gradePoint: 4.0, remark: 'Excellent' },
+        status: 'VALID',
+        coverage: 0.8,
+        topicBreakdown: [],
+        strongestTopics: [],
+        weakestTopics: [],
+      } as any);
+
+      const saveSpy = jest.spyOn(scoreSnapshotRepository, 'saveSnapshot').mockResolvedValue({ _id: 'snap1' } as any);
+
+      await scoreService.recordSessionScoreSnapshot(sessId.toString(), { reconstructed: true });
+      expect(saveSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: sessId.toString(),
+          reconstructed: true,
+        })
+      );
     });
   });
 });

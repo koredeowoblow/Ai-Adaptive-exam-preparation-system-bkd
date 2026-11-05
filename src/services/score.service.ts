@@ -17,6 +17,7 @@ import {
   IScoreSnapshotDocument,
 } from '../types/score.types';
 import { AppError } from '../utils/AppError';
+import { examQueue } from '../jobs/exam.job';
 
 export class ScoreService {
   /**
@@ -216,7 +217,8 @@ export class ScoreService {
    */
   async calculateSubjectScore(
     studentId: string,
-    courseId: string
+    courseId: string,
+    options?: { asOfDate?: Date }
   ): Promise<ISubjectScoreResult> {
     const studentObjectId = new Types.ObjectId(studentId);
     const courseObjectId = new Types.ObjectId(courseId);
@@ -256,11 +258,17 @@ export class ScoreService {
     }
 
     // Fetch recent answers from completed practice sessions for difficulty/recency tuning
-    const completedSessions = await PracticeSession.find({
+    // If asOfDate is provided (e.g. for snapshot reconstruction), restrict to sessions completed by that time
+    const sessionFilter: any = {
       studentId: studentObjectId,
       courseId: courseObjectId,
       status: 'completed',
-    })
+    };
+    if (options?.asOfDate) {
+      sessionFilter.endedAt = { $lte: options.asOfDate };
+    }
+
+    const completedSessions = await PracticeSession.find(sessionFilter)
       .sort({ endedAt: -1 })
       .limit(10)
       .lean();
@@ -516,7 +524,10 @@ export class ScoreService {
    * Guarded to run only on fully completed sessions (status === 'completed', never PENDING_GRADING).
    * Uses unique index on sessionId with upsert to guarantee exact-once persistence.
    */
-  async recordSessionScoreSnapshot(sessionId: string): Promise<IScoreSnapshotDocument | null> {
+  async recordSessionScoreSnapshot(
+    sessionId: string,
+    options: { reconstructed?: boolean } = {}
+  ): Promise<IScoreSnapshotDocument | null> {
     const session = await PracticeSession.findById(sessionId).lean();
     if (!session) return null;
 
@@ -527,8 +538,11 @@ export class ScoreService {
 
     const studentId = session.studentId.toString();
     const courseId = session.courseId.toString();
+    const sessionEndTime = session.endedAt || session.startedAt || new Date();
 
-    const subjectScore = await this.calculateSubjectScore(studentId, courseId);
+    const subjectScore = await this.calculateSubjectScore(studentId, courseId, {
+      asOfDate: options.reconstructed ? sessionEndTime : undefined,
+    });
 
     // If data is insufficient, we still record the snapshot with status INSUFFICIENT_DATA
     // or baseline values so progress tracking can note the session completion.
@@ -559,11 +573,13 @@ export class ScoreService {
       topicBreakdown,
       strongestTopics: subjectScore.strongestTopics.map((s) => s.name),
       weakestTopics: subjectScore.weakestTopics.map((w) => w.name),
+      reconstructed: options.reconstructed === true,
     });
   }
 
   /**
-   * Build-on-read reconciliation: lazily creates missing ScoreSnapshots for completed sessions.
+   * BullMQ-driven reconciliation: discovers completed sessions missing ScoreSnapshots
+   * and enqueues them for asynchronous reconstruction.
    */
   async reconcileMissingSnapshots(studentId: string, courseId?: string): Promise<number> {
     const query: any = {
@@ -574,19 +590,23 @@ export class ScoreService {
       query.courseId = new Types.ObjectId(courseId);
     }
     const completedSessions = await PracticeSession.find(query).select('_id').lean();
-    let createdCount = 0;
+    let queuedCount = 0;
     for (const sess of completedSessions) {
       const existing = await scoreSnapshotRepository.findBySessionId(sess._id.toString());
       if (!existing) {
         try {
-          const created = await this.recordSessionScoreSnapshot(sess._id.toString());
-          if (created) createdCount++;
+          await examQueue.add(
+            'recordScoreSnapshotRetry',
+            { sessionId: sess._id.toString(), studentId, isReconciliation: true },
+            { attempts: 3, backoff: { type: 'exponential', delay: 2000 } }
+          );
+          queuedCount++;
         } catch (err) {
-          console.warn(`[ScoreService] Failed to lazily reconcile snapshot for session ${sess._id}:`, err);
+          console.warn(`[ScoreService] Failed to enqueue snapshot reconciliation for session ${sess._id}:`, err);
         }
       }
     }
-    return createdCount;
+    return queuedCount;
   }
 }
 

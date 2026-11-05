@@ -65,6 +65,10 @@ const ScoreSnapshotSchema = new Schema<IScoreSnapshotDocument>(
     topicBreakdown: [TopicBreakdownSchema],
     strongestTopics: [{ type: String }],
     weakestTopics: [{ type: String }],
+    reconstructed: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,

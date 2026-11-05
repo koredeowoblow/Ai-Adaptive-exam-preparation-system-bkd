@@ -7,7 +7,7 @@ import { Topic } from '../src/models/topic.model';
 import { Question } from '../src/models/question.model';
 import { MasteryRecord } from '../src/models/mastery.model';
 import { practiceService } from '../src/services/practice.service';
-import { processExamJob } from '../src/jobs/exam.job';
+import { processExamJob, examConnection } from '../src/jobs/exam.job';
 import { getStrategy } from '../src/services/strategies/strategyRegistry';
 import { adaptiveConfig } from '../src/config/adaptive.config';
 
@@ -669,6 +669,196 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
       // Question rating of unanswered item was NOT modified (did not drop or rise)
       const qUnansweredDoc: any = await Question.findById(qUnanswered._id);
       expect(qUnansweredDoc.eloRating).toBe(1000);
+    });
+  });
+
+  describe('10. Legacy Submit Exact-Once Ratings End-to-End', () => {
+    it('applies student and question ratings exactly once end to end, even across BullMQ finalization retries', async () => {
+      const uniqueTopic = await Topic.create({
+        name: `Legacy Topic ${Date.now()}`,
+        courseId,
+        order: 99,
+      });
+
+      const qLegacy = await Question.create({
+        topicId: uniqueTopic._id,
+        questionText: 'Legacy Rating Q',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'A',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+        exposureCount: 0,
+      });
+
+      const session = await PracticeSession.create({
+        studentId,
+        courseId,
+        totalQuestions: 1,
+        status: 'active',
+        questionsServed: [
+          {
+            submissionId: 'leg_s1',
+            questionId: qLegacy._id,
+            topicId: uniqueTopic._id,
+            difficulty: 1000,
+            gradingStatus: 'PENDING',
+            ratingApplied: false,
+          },
+        ],
+      });
+
+      // 1. Student submits via legacy submitBatchAnswers (which automatically triggers finalizeExam via examQueue)
+      await practiceService.submitBatchAnswers(studentId, session._id.toString(), {
+        answers: [{ questionId: qLegacy._id.toString(), selectedAnswer: 'A', timeTaken: 20 }],
+      });
+
+      const finalizedSession: any = await PracticeSession.findById(session._id);
+      expect(finalizedSession.status).toBe('completed');
+
+      // Check student mastery after end-to-end legacy submit & finalization: initial 1000 + 32 = 1032
+      const mastery1: any = await MasteryRecord.findOne({ studentId, topicId: uniqueTopic._id });
+      expect(mastery1).not.toBeNull();
+      expect(mastery1.eloRating).toBe(1032);
+      expect(mastery1.questionsAttempted).toBe(1);
+
+      // Check question rating: initial 1000 + (64 * (0 - 0.5)) = 968 (exposure < 20 => K=64)
+      const qDoc1: any = await Question.findById(qLegacy._id);
+      expect(qDoc1.eloRating).toBe(968);
+      expect(qDoc1.exposureCount).toBe(1);
+
+      // 2. Simulate duplicate BullMQ worker retry on the finalized session
+      await examConnection.del(`exam:job:finalize:${session._id}`);
+      const retryResult = await processExamJob({
+        data: {
+          sessionId: session._id.toString(),
+          studentId,
+          answers: [{ questionId: qLegacy._id.toString(), selectedAnswer: 'A', timeTaken: 20 }],
+        },
+      });
+      expect(retryResult.status).toBe('ALREADY_FINALIZED');
+
+      // Assert ratings were NOT applied again across BullMQ retries
+      const mastery2: any = await MasteryRecord.findOne({ studentId, topicId: uniqueTopic._id });
+      expect(mastery2.eloRating).toBe(1032);
+      expect(mastery2.questionsAttempted).toBe(1);
+
+      const qDoc2: any = await Question.findById(qLegacy._id);
+      expect(qDoc2.eloRating).toBe(968);
+      expect(qDoc2.exposureCount).toBe(1);
+    });
+  });
+
+  describe('11. Recovery Loser Wait Loop Timeout & Deterministic Retry Recovery', () => {
+    it('returns retryable 409 error after MAX_POLL_MS if winner crashed, and caller retry recovers deterministically', async () => {
+      const qRec1 = await Question.create({
+        topicId,
+        questionText: 'Recovery 1',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'A',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+      });
+
+      // Session where chunk 0 has been graded, but next chunk was not appended yet
+      const session = await PracticeSession.create({
+        studentId,
+        courseId,
+        totalQuestions: 10,
+        chunkSequence: 0,
+        status: 'active',
+        questionsServed: [
+          {
+            submissionId: 'rec_s1',
+            questionId: qRec1._id,
+            topicId,
+            difficulty: 1000,
+            selectedAnswer: 'A',
+            gradingStatus: 'GRADED',
+            ratingApplied: true,
+          },
+        ],
+      });
+
+      // Simulate losing CAS to a concurrent recovery worker that crashed
+      const origFindOneAndUpdate = PracticeSession.findOneAndUpdate.bind(PracticeSession);
+      let casFailedOnce = false;
+      const casSpy = jest.spyOn(PracticeSession, 'findOneAndUpdate').mockImplementation(((filter: any, update: any, options: any) => {
+        if (filter?.chunkSequence !== undefined && !casFailedOnce) {
+          casFailedOnce = true;
+          return Promise.resolve(null);
+        }
+        return origFindOneAndUpdate(filter, update, options);
+      }) as any);
+
+      try {
+        // Loser worker arrives. Since chunk 0 is already graded (uncompletedServed === 0),
+        // it enters recovery Case R3, loses CAS to crashed winner, waits up to MAX_POLL_MS (300ms in test environment)
+        // and throws a retryable 409 error.
+        await expect(
+          practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+            answers: [{ questionId: qRec1._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+          })
+        ).rejects.toThrow('Concurrent chunk generation in progress or interrupted, please retry');
+
+        // Now client retries the request: Case R3 should win CAS and append the next chunk!
+        const retryResult = await practiceService.submitChunkAnswers(studentId, session._id.toString(), {
+          answers: [{ questionId: qRec1._id.toString(), selectedAnswer: 'A', timeTaken: 15 }],
+        });
+        expect(retryResult.isCompleted).toBe(false);
+        expect(retryResult.nextQuestions.length).toBeGreaterThan(0);
+
+        const recoveredSession: any = await PracticeSession.findById(session._id);
+        expect(recoveredSession.questionsServed.length).toBeGreaterThan(1);
+      } finally {
+        casSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('12. Server-Side Per-Student A/B Strategy Assignment', () => {
+    it('assigns strategy from server config for A/B pilot and ignores client strategy in production', async () => {
+      const student12 = await Student.create({
+        name: 'Pilot Student',
+        email: `pilot_${Date.now()}@example.com`,
+        passwordHash: 'P123!',
+        departmentId: deptId,
+        enrolledCourseIds: [courseId],
+        level: '400L',
+      });
+      const student12Id = student12._id.toString();
+
+      const originalEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+
+      const originalAbPilot = { ...adaptiveConfig.abPilot };
+      adaptiveConfig.abPilot = {
+        enabled: true,
+        studentOverrides: {
+          [student12Id]: 'baseline_elo',
+        },
+        strategyWeights: [],
+      };
+
+      try {
+        const dummyTokenUser = { id: student12Id, role: 'STUDENT' };
+        // Client attempts to request 'random'
+        const sessionResult = await practiceService.startSession(
+          student12Id,
+          {
+            courseId,
+            totalQuestions: 10,
+            strategy: 'random',
+          } as any,
+          dummyTokenUser
+        );
+
+        // Server-side assignment assigns 'baseline_elo' based on server config, ignoring client's 'random'
+        expect(sessionResult.session.strategy).toBe('baseline_elo');
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+        adaptiveConfig.abPilot = originalAbPilot as any;
+        await Student.deleteOne({ _id: student12Id });
+      }
     });
   });
 });

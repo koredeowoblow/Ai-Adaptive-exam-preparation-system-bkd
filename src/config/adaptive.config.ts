@@ -112,6 +112,15 @@ export interface IAdaptiveConfig {
   recentSessionsToExclude: number;
 
   /**
+   * Server-side per-student strategy assignment for A/B testing
+   */
+  abPilot?: {
+    enabled: boolean;
+    studentOverrides?: Record<string, SelectionStrategyName>;
+    strategyWeights?: Array<{ strategy: SelectionStrategyName; weight: number }>;
+  };
+
+  /**
    * Fallback student and question Elo prior
    */
   defaultElo: number;
@@ -182,6 +191,15 @@ export const adaptiveConfig: IAdaptiveConfig = {
     decayHalfLifeDays: 7,
     revisionDecayMultiplier: 2.0,
     masteryEloCap: 2000,
+  },
+
+  abPilot: {
+    enabled: false,
+    studentOverrides: {},
+    strategyWeights: [
+      { strategy: 'advanced_adaptive', weight: 50 },
+      { strategy: 'baseline_elo', weight: 50 },
+    ],
   },
 
   recentSessionsToExclude: 3,

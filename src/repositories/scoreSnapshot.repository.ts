@@ -19,6 +19,7 @@ export class ScoreSnapshotRepository {
     topicBreakdown: any[];
     strongestTopics: string[];
     weakestTopics: string[];
+    reconstructed?: boolean;
   }): Promise<IScoreSnapshotDocument> {
     const sessionObjectId = new Types.ObjectId(data.sessionId.toString());
     const studentObjectId = new Types.ObjectId(data.studentId.toString());
@@ -38,6 +39,7 @@ export class ScoreSnapshotRepository {
           topicBreakdown: data.topicBreakdown,
           strongestTopics: data.strongestTopics,
           weakestTopics: data.weakestTopics,
+          reconstructed: data.reconstructed === true,
         },
       },
       {

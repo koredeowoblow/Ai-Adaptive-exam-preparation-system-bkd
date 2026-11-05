@@ -100,7 +100,18 @@ export async function runWithConcurrency<T, R>(
 }
 
 export const processExamJob = async (job: Job | any) => {
-  const { sessionId, studentId, answers } = job.data;
+  const { sessionId, studentId, answers, isReconciliation } = job.data || {};
+
+  // Handle dedicated score snapshot reconciliation / retry jobs
+  if (job.name === 'recordScoreSnapshotRetry' || isReconciliation) {
+    try {
+      await scoreService.recordSessionScoreSnapshot(sessionId, { reconstructed: true });
+      return { status: 'SNAPSHOT_RECONSTRUCTED' };
+    } catch (err) {
+      console.error(`[ExamWorker] Failed to reconstruct snapshot for session ${sessionId}:`, err);
+      throw err;
+    }
+  }
 
   // 1. Anti-Ghost Job Protection (Redis Deduplication)
   const jobDedupKey = `exam:job:finalize:${sessionId}`;
@@ -167,6 +178,7 @@ export const processExamJob = async (job: Job | any) => {
         existingAns.selectedAnswer = ans.selectedAnswer;
         existingAns.correct = isCorrect;
         existingAns.gradingStatus = 'GRADED';
+        existingAns.ratingApplied = true;
 
         // Only process Elo update if not already graded (prevents double-counting from chunk submissions)
         if (!alreadyGraded) {
@@ -373,6 +385,11 @@ export const processExamJob = async (job: Job | any) => {
         await scoreService.recordSessionScoreSnapshot(sessionId);
       } catch (snapshotErr) {
         console.warn(`[ExamWorker] Failed to record ScoreSnapshot for session ${sessionId}:`, snapshotErr);
+        await examQueue.add(
+          'recordScoreSnapshotRetry',
+          { sessionId, studentId, isReconciliation: true },
+          { attempts: 3, backoff: { type: 'exponential', delay: 2000 } }
+        ).catch(() => {});
       }
       sessionFinalized = true;
       return { status: 'SUCCESS' };

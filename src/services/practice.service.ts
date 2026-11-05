@@ -14,10 +14,49 @@ import { getStrategy } from './strategies/strategyRegistry';
 import { createPRNG } from '../utils/prng';
 import { AdaptiveDecisionLog } from '../models/adaptiveDecisionLog.model';
 import { QuestionSelectionContext } from '../types/adaptive.types';
-import { adaptiveConfig } from '../config/adaptive.config';
+import { adaptiveConfig, SelectionStrategyName } from '../config/adaptive.config';
 import { reviewDeckService } from './reviewDeck.service';
 import { Student } from '../models/student.model';
 import crypto from 'crypto';
+
+export function resolveServerStrategy(
+  studentId: string,
+  clientStrategy?: string
+): SelectionStrategyName {
+  // Test and simulation path: allow explicit strategy if provided
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'simulation') {
+    if (clientStrategy && ['random', 'baseline_elo', 'advanced_adaptive'].includes(clientStrategy)) {
+      return clientStrategy as SelectionStrategyName;
+    }
+  }
+
+  // Server-side per-student strategy assignment from config (for A/B pilot)
+  const pilot = adaptiveConfig.abPilot;
+  if (pilot?.enabled) {
+    if (pilot.studentOverrides && pilot.studentOverrides[studentId]) {
+      return pilot.studentOverrides[studentId];
+    }
+    if (pilot.strategyWeights && pilot.strategyWeights.length > 0) {
+      let hash = 0;
+      for (let i = 0; i < studentId.length; i++) {
+        hash = (hash << 5) - hash + studentId.charCodeAt(i);
+        hash |= 0;
+      }
+      const totalWeight = pilot.strategyWeights.reduce((s, w) => s + w.weight, 0);
+      const mod = Math.abs(hash) % totalWeight;
+      let cum = 0;
+      for (const sw of pilot.strategyWeights) {
+        cum += sw.weight;
+        if (mod < cum) {
+          return sw.strategy;
+        }
+      }
+    }
+  }
+
+  // Fallback: active default strategy from config
+  return adaptiveConfig.activeStrategy;
+}
 
 
 export function resolveCountdownMode(
@@ -381,11 +420,9 @@ export class PracticeService {
         (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'simulation') && data.seed
           ? String(data.seed)
           : crypto.randomUUID();
-      // Security guard: Strategy override is strictly forbidden in production; server-config only
-      const sessionStrategy =
-        (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'simulation') && data.strategy
-          ? data.strategy
-          : adaptiveConfig.activeStrategy;
+      // Security guard: Strategy override from client is strictly forbidden in production;
+      // strategy assignment is strictly controlled server-side via adaptiveConfig (with per-student A/B support)
+      const sessionStrategy = resolveServerStrategy(studentId, data.strategy);
 
       // Check countdown mode if enabled
       const countdownInfo = resolveCountdownMode(student, data.courseId);
@@ -661,7 +698,7 @@ export class PracticeService {
 
       if (!recoveryCAS) {
         // Lost CAS to a concurrent recovery worker. Wait briefly for winner to finish appending the chunk.
-        const MAX_POLL_MS = 2500;
+        const MAX_POLL_MS = 1500;
         const POLL_INTERVAL = 50;
         const startWait = Date.now();
         while (Date.now() - startWait < MAX_POLL_MS) {
@@ -685,7 +722,9 @@ export class PracticeService {
             };
           }
         }
-        throw new AppError('Concurrent chunk generation in progress, please retry', 409);
+        // If winner crashed before appending questions, return explicit retryable error.
+        // A retry by the client will find no pending questions, enter recovery Case R3, win CAS, and generate next chunk.
+        throw new AppError('Concurrent chunk generation in progress or interrupted, please retry', 409);
       }
 
       // Winner of recovery CAS: updates session reference and proceeds to step 2 to select and append next chunk
