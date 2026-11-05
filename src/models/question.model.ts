@@ -118,6 +118,8 @@ const QuestionSchema = new Schema<IQuestionDocument>(
       default: 1000,
       min: 0,
     },
+    avgAnswerTime: { type: Number, default: 0 },
+    nonGuessCount: { type: Number, default: 0 },
     timesAnswered: {
       type: Number,
       default: 0,

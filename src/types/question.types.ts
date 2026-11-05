@@ -29,7 +29,9 @@ export interface IQuestion {
   correctAnswer?: string; // The ID of the correct option (for MCQ)
   modelAnswer?: string; // For single THEORY
   rubric?: { point: string; weight: number }[]; // For single THEORY
-  eloRating: number; // e.g., 850-2000
+  eloRating: number;
+  avgAnswerTime?: number;
+  nonGuessCount?: number;
   timesAnswered: number;
   timesCorrect: number;
   exposureCount: number;

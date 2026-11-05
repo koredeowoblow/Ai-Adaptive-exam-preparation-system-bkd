@@ -306,17 +306,32 @@ export class QuestionRepository {
     return res;
   }
 
-  async incrementAnswerCounters(questionId: string, isCorrect: boolean) {
-    const res = await Question.updateOne(
-      { _id: questionId },
-      {
-        $inc: {
-          timesAnswered: 1,
-          exposureCount: 1,
-          timesCorrect: isCorrect ? 1 : 0,
-        }
+  async incrementAnswerCounters(
+    questionId: string,
+    isCorrect: boolean,
+    timeTakenSeconds?: number,
+    isGuess?: boolean
+  ) {
+    const updateOps: any = {
+      $inc: {
+        timesAnswered: 1,
+        exposureCount: 1,
+        timesCorrect: isCorrect ? 1 : 0,
+      },
+    };
+
+    if (!isGuess && timeTakenSeconds && timeTakenSeconds > 0) {
+      const q = await Question.findById(questionId).select('avgAnswerTime nonGuessCount').lean();
+      if (q) {
+        const count = (q as any).nonGuessCount || 0;
+        const currentAvg = (q as any).avgAnswerTime || 0;
+        const newAvg = (currentAvg * count + timeTakenSeconds) / (count + 1);
+        updateOps.$set = { avgAnswerTime: Math.round(newAvg * 10) / 10 };
+        updateOps.$inc.nonGuessCount = 1;
       }
-    );
+    }
+
+    const res = await Question.updateOne({ _id: questionId }, updateOps);
     await cacheService.delete(`questions:id:${questionId.toString()}`);
     return res;
   }

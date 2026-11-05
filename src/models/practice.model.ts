@@ -91,6 +91,7 @@ const PracticeSessionSchema = new Schema<IPracticeSessionDocument>(
     mode: { type: String, enum: ['quick', 'mock', 'diagnostic'], default: 'quick', required: true },
     strategy: { type: String, enum: ['random', 'baseline_elo', 'advanced_adaptive'], default: 'advanced_adaptive' },
     seed: { type: String },
+    chunkSequence: { type: Number, default: 0 },
     clampedMessage: { type: String }, // Populated when totalQuestions was clamped by the level cap
     isArchived: { type: Boolean, default: false },
     archivedAt: { type: Date },

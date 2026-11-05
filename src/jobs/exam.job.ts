@@ -162,16 +162,20 @@ export const processExamJob = async (job: Job | any) => {
           existingAns.gradingStatus = 'PENDING';
         }
       } else {
+        const alreadyGraded = existingAns.gradingStatus === 'GRADED';
         const isCorrect = question.correctAnswer === ans.selectedAnswer;
         existingAns.selectedAnswer = ans.selectedAnswer;
         existingAns.correct = isCorrect;
         existingAns.gradingStatus = 'GRADED';
 
-        batchAdaptiveAnswers.push({
-          topicId: topicIdStr,
-          questionId: question._id.toString(),
-          isCorrect,
-        });
+        // Only process Elo update if not already graded (prevents double-counting from chunk submissions)
+        if (!alreadyGraded) {
+          batchAdaptiveAnswers.push({
+            topicId: topicIdStr,
+            questionId: question._id.toString(),
+            isCorrect,
+          });
+        }
       }
     }
 

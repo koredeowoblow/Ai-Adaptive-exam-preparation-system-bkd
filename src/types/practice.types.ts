@@ -79,6 +79,7 @@ export interface IPracticeSession {
   mode?: 'quick' | 'mock' | 'diagnostic';
   strategy?: 'random' | 'baseline_elo' | 'advanced_adaptive';
   seed?: number | string;
+  chunkSequence?: number;
   clampedMessage?: string; // Set when totalQuestions was clamped by the level cap
   isArchived?: boolean;
   archivedAt?: Date;

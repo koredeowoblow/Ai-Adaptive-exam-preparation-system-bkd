@@ -17,11 +17,11 @@ export class AdaptiveService {
     topicId: string,
     questionId: string,
     isCorrect: boolean,
-    options?: { isGuess?: boolean; kFactorMultiplier?: number }
+    options?: { isGuess?: boolean; kFactorMultiplier?: number; timeTaken?: number }
   ) {
     try {
       // 1. Atomic counters for question statistics - always guaranteed (fire-and-forget safe)
-      await this.updateQuestionStatistics(questionId, isCorrect).catch((err) => {
+      await this.updateQuestionStatistics(questionId, isCorrect, options?.timeTaken, options?.isGuess).catch((err) => {
         console.warn(`[ELO_WARN] Failed to update question statistics for ${questionId}:`, err);
       });
 
@@ -86,13 +86,17 @@ export class AdaptiveService {
         }
 
         if (!questionDone) {
-          const newQuestionElo = this.calculateEloChange(
-            question.eloRating,
-            1 - expectedProb,
-            1 - actualResult,
-            kQuestion,
-          );
-          questionDone = await this.updateQuestionEloConditionally(question, newQuestionElo);
+          if (options?.isGuess) {
+            questionDone = true; // Suspected guess provides zero psychometric signal on item difficulty; freeze question Elo
+          } else {
+            const newQuestionElo = this.calculateEloChange(
+              question.eloRating,
+              1 - expectedProb,
+              1 - actualResult,
+              kQuestion,
+            );
+            questionDone = await this.updateQuestionEloConditionally(question, newQuestionElo);
+          }
         }
 
         if (masteryDone && questionDone) {
@@ -439,9 +443,10 @@ export class AdaptiveService {
   private async updateQuestionStatistics(
     questionId: string,
     isCorrect: boolean,
+    timeTakenSeconds?: number,
+    isGuess?: boolean
   ) {
-    // Pure $inc atomicity. Guaranteed not to lose updates under concurrency.
-    await questionRepository.incrementAnswerCounters(questionId, isCorrect);
+    await questionRepository.incrementAnswerCounters(questionId, isCorrect, timeTakenSeconds, isGuess);
   }
 
   private calculateConfidence(questionsAttempted: number): number {

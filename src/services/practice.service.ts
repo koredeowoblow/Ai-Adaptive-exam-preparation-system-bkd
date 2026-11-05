@@ -147,6 +147,53 @@ export function evaluateTimeSignals(
   return { flags, isGuess, isStruggle };
 }
 
+
+export function sanitizeSessionForClient(sessionDoc: any) {
+  if (!sessionDoc) return sessionDoc;
+  const session = sessionDoc.toObject ? sessionDoc.toObject() : JSON.parse(JSON.stringify(sessionDoc));
+  delete session.seed;
+  delete session.antiCheatEvents;
+
+  if (Array.isArray(session.questionsServed)) {
+    for (const q of session.questionsServed) {
+      if (q.questionId && typeof q.questionId === 'object') {
+        delete q.questionId.correctAnswer;
+        delete q.questionId.explanation;
+        delete q.questionId.modelAnswer;
+        delete q.questionId.rubric;
+        if (Array.isArray(q.questionId.subParts)) {
+          q.questionId.subParts.forEach((sp: any) => {
+            delete sp.modelAnswer;
+            delete sp.rubric;
+          });
+        }
+      }
+    }
+  }
+  return session;
+}
+
+export function sanitizeNextQuestions(questions: any[]) {
+  if (!Array.isArray(questions)) return [];
+  return questions.map((item) => {
+    const clone = JSON.parse(JSON.stringify(item));
+    const targetQ = clone.question || clone.questionId;
+    if (targetQ && typeof targetQ === 'object') {
+      delete targetQ.correctAnswer;
+      delete targetQ.explanation;
+      delete targetQ.modelAnswer;
+      delete targetQ.rubric;
+      if (Array.isArray(targetQ.subParts)) {
+        targetQ.subParts.forEach((sp: any) => {
+          delete sp.modelAnswer;
+          delete sp.rubric;
+        });
+      }
+    }
+    return clone;
+  });
+}
+
 export class PracticeService {
   private inFlightStarts = new Map<string, Promise<any>>();
 
@@ -287,38 +334,82 @@ export class PracticeService {
         }
       }
 
-      // Calculate recent consecutive misses from the last completed session
+      // Calculate recent consecutive misses from the last completed session (within window)
       let consecutiveMisses = 0;
       if (recentSessions.length > 0) {
-        const lastSession = recentSessions[0];
-        if (lastSession.questionsServed && Array.isArray(lastSession.questionsServed)) {
-          for (let i = lastSession.questionsServed.length - 1; i >= 0; i--) {
-            const ans = lastSession.questionsServed[i];
-            if (ans.gradingStatus === 'GRADED') {
-              if (ans.correct === false) {
-                consecutiveMisses++;
-              } else if (ans.correct === true) {
-                break;
+        const lastSession: any = recentSessions[0];
+        const lastSessionDate = lastSession.startedAt || lastSession.createdAt;
+        const hoursAgo = lastSessionDate
+          ? (Date.now() - new Date(lastSessionDate).getTime()) / (1000 * 60 * 60)
+          : Infinity;
+
+        if (hoursAgo <= (adaptiveConfig.previousSessionWindowHours || 24)) {
+          if (lastSession.questionsServed && Array.isArray(lastSession.questionsServed)) {
+            for (let i = lastSession.questionsServed.length - 1; i >= 0; i--) {
+              const ans = lastSession.questionsServed[i];
+              if (ans.gradingStatus === 'GRADED') {
+                if (ans.correct === false) {
+                  consecutiveMisses++;
+                } else if (ans.correct === true) {
+                  break;
+                }
               }
             }
           }
         }
       }
 
-      const strategy = getStrategy(data.strategy);
+      const sessionSeed =
+        (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'simulation') && data.seed
+          ? String(data.seed)
+          : crypto.randomUUID();
+      const sessionStrategy = data.strategy || adaptiveConfig.activeStrategy;
+
+      // Check countdown mode if enabled
+      const countdownInfo = resolveCountdownMode(student, data.courseId);
+
+      // Check Leitner due review cards if enabled
+      let dueReviewCards: any[] = [];
+      if (adaptiveConfig.leitner?.enabled) {
+        dueReviewCards = await reviewDeckService.getDueCards(studentId, data.courseId, 10);
+      }
+
+      // Chunked adaptive practice: initial serving is a chunk (default 5, capped at allowedTotal).
+      // Mock and diagnostic sessions stay fixed batches.
+      const isAdaptivePractice = resolvedMode === 'quick';
+      const initialBatchSize = isAdaptivePractice
+        ? Math.min(allowedTotal, adaptiveConfig.chunkSize || 5)
+        : allowedTotal;
+
+      let initialObjectiveCount = objectiveCount;
+      let initialTheoryCount = theoryCount;
+      if (isAdaptivePractice) {
+        if (questionType === 'THEORY_ONLY') {
+          initialTheoryCount = initialBatchSize;
+          initialObjectiveCount = 0;
+        } else {
+          initialObjectiveCount = initialBatchSize;
+          initialTheoryCount = 0;
+        }
+      }
+
+      const strategy = getStrategy(sessionStrategy);
       const selectionContext: QuestionSelectionContext = {
         studentId,
         courseId: data.courseId,
-        allowedTotal,
-        objectiveCount,
-        theoryCount,
+        allowedTotal: initialBatchSize,
+        objectiveCount: initialObjectiveCount,
+        theoryCount: initialTheoryCount,
         questionType,
         mode: resolvedMode,
         ratings,
         recentExcludedIds,
         recentExcludedTexts,
         consecutiveMisses,
-        random: createPRNG(data.seed),
+        countdownMode: countdownInfo.mode,
+        examDate: countdownInfo.examDate,
+        dueReviewCards,
+        random: createPRNG(sessionSeed),
       };
 
       const selectedResults = await strategy.selectQuestions(selectionContext);
@@ -339,7 +430,7 @@ export class PracticeService {
         },
       }));
 
-      if (questionsServed.length < allowedTotal && questionsServed.length > 0 && !clampedMessage) {
+      if (questionsServed.length < initialBatchSize && questionsServed.length > 0 && !clampedMessage) {
         clampedMessage = `Only ${questionsServed.length} unique questions are currently available for this course. Your session has been prepared with all available unique items.`;
       }
 
@@ -347,30 +438,32 @@ export class PracticeService {
         throw new AppError("CRITICAL: Exhausted Topic - No questions exist.", 404);
       }
 
-      const timeBudget = questionsServed.length * 60; // 1 minute per question default
+      const timeBudget = allowedTotal * 60; // 1 minute per question default
 
       try {
         session = await practiceRepository.createSession(
           studentId,
           data.courseId,
-          questionsServed.length,
+          allowedTotal,
           questionsServed,
           timeBudget,
           questionType,
           clampedMessage,
           resolvedMode,
+          sessionStrategy,
+          sessionSeed,
         );
       
-      if (session && selectedResults.length > 0) {
-        const decisionDocs = selectedResults.map((r) => ({
-          ...r.decisionLog,
-          sessionId: (session as any)._id,
-        }));
-        AdaptiveDecisionLog.insertMany(decisionDocs).catch((err) => {
-          console.warn('[AdaptiveDecisionLog] Failed to persist decision logs:', err);
-        });
-      }
-} catch (err: any) {
+        if (session && selectedResults.length > 0) {
+          const decisionDocs = selectedResults.map((r) => ({
+            ...r.decisionLog,
+            sessionId: (session as any)._id,
+          }));
+          AdaptiveDecisionLog.insertMany(decisionDocs).catch((err) => {
+            console.warn('[AdaptiveDecisionLog] Failed to persist decision logs:', err);
+          });
+        }
+      } catch (err: any) {
         if (err.code === 11000) {
           const existingActive = await practiceRepository.findActiveSession(studentId, data.courseId, resolvedMode);
           if (existingActive) {
@@ -385,7 +478,7 @@ export class PracticeService {
     }
 
     return {
-      session,
+      session: sanitizeSessionForClient(session),
       clampedMessage, // Surface to frontend so it can notify the student
       nextQuestion: null // Client holds the full array
     };
@@ -471,15 +564,58 @@ export class PracticeService {
    */
   async submitChunkAnswers(studentId: string, sessionId: string, data: SubmitBatchAnswersDTO) {
     const session = await practiceRepository.findById(sessionId);
-    const sessionStudentId = (session?.studentId?._id || session?.studentId)?.toString();
-    if (!session || sessionStudentId !== studentId.toString()) {
-      throw new AppError('Forbidden', 403);
-    }
-    if (session.status !== 'active') {
-      throw new AppError('Active session not found', 404);
+    if (!session) {
+      throw new AppError('Session not found', 404);
     }
 
-    const questionIds = (data.answers || []).map((a) => a.questionId);
+    const sessionStudentId = (session.studentId?._id || session.studentId)?.toString();
+    if (sessionStudentId !== studentId.toString()) {
+      throw new AppError('Forbidden', 403);
+    }
+
+    if (session.status !== 'active') {
+      throw new AppError(`Cannot submit answers to a ${session.status} session`, 400);
+    }
+
+    if (!data.answers || !Array.isArray(data.answers) || data.answers.length === 0) {
+      throw new AppError('Answers array cannot be empty', 400);
+    }
+
+    // Identify unanswered questions currently served in this active session (the active chunk)
+    const uncompletedServed = (session.questionsServed || []).filter(
+      (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
+    );
+
+    if (uncompletedServed.length === 0) {
+      throw new AppError('Current chunk has already been submitted', 400);
+    }
+
+    const uncompletedIds = new Set(
+      uncompletedServed.map((q: any) => (q.questionId?._id || q.questionId).toString())
+    );
+
+    // Verify each submitted answer matches an unanswered question in the active chunk and has valid timeTaken
+    for (const ans of data.answers) {
+      if (!uncompletedIds.has(ans.questionId)) {
+        throw new AppError('Submitted answers must strictly match currently served unanswered questions in this chunk', 400);
+      }
+      if (ans.timeTaken !== undefined && (typeof ans.timeTaken !== 'number' || ans.timeTaken < 0 || ans.timeTaken > 7200)) {
+        throw new AppError('Invalid timeTaken: must be a positive integer of seconds (max 7200s)', 400);
+      }
+    }
+
+    // Atomic chunk sequence CAS to prevent concurrent requests from generating duplicate chunks
+    const currentSeq = session.chunkSequence || 0;
+    const casLock = await PracticeSession.findOneAndUpdate(
+      { _id: sessionId, status: 'active', chunkSequence: currentSeq },
+      { $inc: { chunkSequence: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!casLock) {
+      throw new AppError('Concurrent chunk submission detected or chunk already processed', 409);
+    }
+
+    const questionIds = data.answers.map((a) => a.questionId);
     const questions = await questionRepository.findManyByIds(questionIds);
     const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
 
@@ -524,14 +660,14 @@ export class PracticeService {
         const courseIdStr = (session.courseId?._id || session.courseId).toString();
         const topicIdStr = (item.topicId?._id || item.topicId || qDoc?.topicId?._id || qDoc?.topicId)?.toString() || '';
 
-        // Update student topic Elo (with reduced K factor if guess detected)
+        // Update student topic Elo (with reduced K factor if guess detected, pass timeTaken)
         await adaptiveService.processAnswer(
           studentId,
           courseIdStr,
           topicIdStr,
           ans.questionId,
           isCorrect,
-          { isGuess }
+          { isGuess, timeTaken: item.timeTaken }
         );
       }
     }
@@ -637,8 +773,8 @@ export class PracticeService {
       await session.save();
 
       return {
-        session,
-        nextQuestions: newQuestionsServed,
+        session: sanitizeSessionForClient(session),
+        nextQuestions: sanitizeNextQuestions(newQuestionsServed),
         isCompleted: false,
       };
     }
@@ -665,7 +801,7 @@ export class PracticeService {
       });
 
       return {
-        session,
+        session: sanitizeSessionForClient(session),
         nextQuestions: [],
         isCompleted: true,
       };
@@ -682,7 +818,7 @@ export class PracticeService {
       });
 
       return {
-        session,
+        session: sanitizeSessionForClient(session),
         nextQuestions: [],
         isCompleted: false,
         isPendingGrading: true,
