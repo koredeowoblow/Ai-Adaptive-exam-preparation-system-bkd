@@ -706,6 +706,128 @@ Write in clear, friendly, student-accessible language with clean markdown and La
       };
     }
   }
+
+  /**
+   * Generates a pedagogical, level-adapted explanation for a student's wrong answer.
+   * Grounded strictly in the stored correct answer (LLM is forbidden from changing it).
+   * Validates calculation consistency and returns structured JSON.
+   */
+  async generateTutorExplanation(payload: {
+    questionText: string;
+    options?: Array<{ id: string; text: string }>;
+    storedCorrectAnswer: string;
+    studentAnswer: string;
+    storedExplanation: string;
+    studentLevel: number;
+    mode: 'standard' | 'simpler' | 'steps' | 'similar_question';
+    topicName: string;
+    weakTopics?: string[];
+    recentMistakesSummary?: string;
+    isCalculation?: boolean;
+  }): Promise<{
+    explanation: string;
+    keyTakeaway: string;
+    steps?: string[];
+    similarQuestion?: {
+      questionText: string;
+      options: Array<{ id: string; text: string }>;
+      correctAnswer: string;
+      explanation: string;
+    };
+    mistakePatternTip?: string;
+  }> {
+    const modePromptMap = {
+      standard: 'Provide a concise, encouraging explanation pitched specifically for an engineering undergraduate.',
+      simpler: 'Explain using simple everyday intuition, a concrete analogy, and plain language with minimal jargon.',
+      steps: 'Provide a clear step-by-step breakdown showing exactly how to reason from first principles to the correct answer.',
+      similar_question: 'Provide a short explanation, and generate one new similar practice question with 4 options (A-D), marking the correct answer.',
+    };
+
+    const prompt = `
+You are an AI exam tutor for university engineering students (Academic Level: ${payload.studentLevel}).
+A student answered a question incorrectly. Explain why the stored correct answer is right and guide them constructively.
+
+CRITICAL INTEGRITY CONSTRAINTS:
+1. The stored correct answer is GROUND TRUTH: "${payload.storedCorrectAnswer}". You MUST NEVER alter, disagree with, or contradict this correct answer.
+2. Pitch the tone to a university Level ${payload.studentLevel} student.
+3. Keep sentences short and clear. No filler text or fake praise.
+
+QUESTION:
+${payload.questionText}
+${payload.options ? `OPTIONS:\n${payload.options.map((o) => `${o.id}) ${o.text}`).join('\n')}` : ''}
+
+STORED CORRECT ANSWER: ${payload.storedCorrectAnswer}
+STUDENT ANSWER: ${payload.studentAnswer || '(No answer provided)'}
+TOPIC: ${payload.topicName}
+${payload.weakTopics && payload.weakTopics.length > 0 ? `STUDENT WEAK TOPICS: ${payload.weakTopics.join(', ')}` : ''}
+${payload.recentMistakesSummary ? `RECENT MISTAKES PATTERN: ${payload.recentMistakesSummary}` : ''}
+
+REQUESTED PEDAGOGICAL MODE: ${payload.mode.toUpperCase()}
+${modePromptMap[payload.mode]}
+
+You MUST reply with ONLY a single valid JSON object in this exact schema (no markdown fences, no code blocks):
+{
+  "explanation": "<2-3 paragraph explanation pitched to student's level, strictly explaining why ${payload.storedCorrectAnswer} is correct>",
+  "keyTakeaway": "<One punchy sentence summarizing the core principle to remember>",
+  "steps": ["Step 1: ...", "Step 2: ...", "Step 3: ..."],
+  "mistakePatternTip": "<One plain-language tip on avoiding their recurring misconception>",
+  ${payload.mode === 'similar_question' ? `"similarQuestion": {
+    "questionText": "<One similar question>",
+    "options": [
+      {"id": "A", "text": "..."},
+      {"id": "B", "text": "..."},
+      {"id": "C", "text": "..."},
+      {"id": "D", "text": "..."}
+    ],
+    "correctAnswer": "A",
+    "explanation": "<Short explanation of the similar question>"
+  }` : `"similarQuestion": null`}
+}`;
+
+    const executeCall = async (temp: number) => {
+      const response = await this.groq.chat.completions.create({
+        messages: [{ role: 'user', content: prompt }],
+        model: 'qwen/qwen3.8-27b',
+        temperature: temp,
+        max_tokens: 1500,
+      });
+      const rawText = response.choices[0]?.message?.content?.trim() || '{}';
+      const cleanJson = rawText.replace(/^```json\s*/, '').replace(/^```\s*/, '').replace(/\s*```$/, '').trim();
+      return JSON.parse(cleanJson);
+    };
+
+    let parsed: any;
+    try {
+      parsed = await executeCall(0.3);
+    } catch (parseErr) {
+      console.warn('[GroqProvider] First JSON parse attempt failed, retrying at temp 0.0:', parseErr);
+      parsed = await executeCall(0.0);
+    }
+
+    // Verify calculation questions: ensure explanation references the stored correct value
+    if (payload.isCalculation) {
+      const explText = (parsed.explanation || '') + ' ' + (parsed.keyTakeaway || '');
+      const expectedAnswerStr = payload.storedCorrectAnswer.trim().toLowerCase();
+      // If expected answer is alphanumeric or number, verify presence in text
+      const matches = explText.toLowerCase().includes(expectedAnswerStr);
+      if (!matches) {
+        console.warn(`[GroqProvider] Calculation mismatch: expected "${payload.storedCorrectAnswer}", retrying with strict prompt...`);
+        parsed = await executeCall(0.0);
+        const secondCheck = ((parsed.explanation || '') + ' ' + (parsed.keyTakeaway || '')).toLowerCase().includes(expectedAnswerStr);
+        if (!secondCheck) {
+          throw new Error(`Calculation answer mismatch in tutor explanation for question: ${payload.storedCorrectAnswer}`);
+        }
+      }
+    }
+
+    return {
+      explanation: parsed.explanation || payload.storedExplanation,
+      keyTakeaway: parsed.keyTakeaway || 'Review the core formula and inspect each option carefully.',
+      steps: Array.isArray(parsed.steps) ? parsed.steps : undefined,
+      similarQuestion: parsed.similarQuestion && parsed.similarQuestion.questionText ? parsed.similarQuestion : undefined,
+      mistakePatternTip: parsed.mistakePatternTip || undefined,
+    };
+  }
 }
 
 export const groqProvider = new GroqProvider();

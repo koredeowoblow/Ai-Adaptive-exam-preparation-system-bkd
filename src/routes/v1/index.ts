@@ -18,6 +18,7 @@ import { studyPlanRoutes } from './studyPlan.routes';
 import { uploadRoutes } from './upload.routes';
 import { reviewDeckRoutes } from './reviewDeck.routes';
 import { scoreRoutes } from './score.routes';
+import { tutorRoutes } from './tutor.routes';
 import rbacRoutes from './rbac.routes';
 
 const router = Router();
@@ -33,6 +34,7 @@ router.use('/mastery', masteryRoutes);
 router.use('/practice-sessions', practiceRoutes);
 router.use('/review-deck', reviewDeckRoutes);
 router.use('/scores', scoreRoutes);
+router.use('/tutor', tutorRoutes);
 router.use('/streaks', streakRoutes);
 router.use('/achievements', achievementRoutes);
 router.use('/leaderboards', leaderboardRoutes);

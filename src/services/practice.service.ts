@@ -702,7 +702,7 @@ export class PracticeService {
 
       // Case R3: Next chunk was NOT generated (previous selection threw).
       // Guard concurrent recovery retries with atomic CAS on chunkSequence so two retries cannot append two chunks!
-      const currentRecoverySeq = freshDoc.chunkSequence || 0;
+      const currentRecoverySeq = session.chunkSequence || 0;
       const recoveryCAS = await PracticeSession.findOneAndUpdate(
         { _id: sessionId, status: 'active', chunkSequence: currentRecoverySeq },
         { $inc: { chunkSequence: 1 } },
@@ -711,7 +711,7 @@ export class PracticeService {
 
       if (!recoveryCAS) {
         // Lost CAS to a concurrent recovery worker. Wait briefly for winner to finish appending the chunk.
-        const MAX_POLL_MS = 1500;
+        const MAX_POLL_MS = 2500;
         const POLL_INTERVAL = 50;
         const startWait = Date.now();
         while (Date.now() - startWait < MAX_POLL_MS) {

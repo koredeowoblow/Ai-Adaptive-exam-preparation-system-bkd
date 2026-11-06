@@ -32,6 +32,13 @@ export const processAiJob = async (job: { name: string; data: any } | Job) => {
       const explanation = await withTimeout(groqProvider.generateExplanation(questionText, correctAnswer, studentAnswer));
       return { explanation };
     }
+    case 'tutorExplanation': {
+      const tutorResult = await withTimeout(
+        groqProvider.generateTutorExplanation(job.data),
+        15000
+      );
+      return tutorResult;
+    }
     case 'generateMcqExplanation': {
       const { sessionId, questionId, questionText, selectedOption, correctOption } = job.data;
       try {

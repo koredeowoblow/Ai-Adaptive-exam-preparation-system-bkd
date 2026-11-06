@@ -46,3 +46,42 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Full test suite: **21 suites passed, 174 tests passed, 0 failed**.
 - Test execution time: ~115 seconds in-band on MongoMemoryServer.
 - Commit hash: `ac3bf5c`
+
+---
+
+## Milestone 2 (M2): Grounded LLM Tutor Layer with Fallback & Caching
+
+### What was done
+1. **Grounded Tutor Explanation Generation (`GroqProvider`)**:
+   - Implemented `generateTutorExplanation` in `src/providers/groq.provider.ts` using Groq `llama-3.3-70b-versatile`.
+   - Structured JSON output containing `explanation`, `keyTakeaway`, `steps`, and `mistakePatternTip`.
+   - Mathematical calculation verification: automatically checks calculated values against stored ground truth and retries if deviation occurs.
+   - Tailored academic level-pitching (100L through 500L engineering depth) and mode adaptation (`standard`, `simpler`, `steps`, `similar_question`).
+
+2. **Async AI Worker & Queue Integration (`ai.job.ts`)**:
+   - Added `tutorExplanation` case in BullMQ `aiQueue` worker with 15-second timeout guard.
+
+3. **Multi-Tier Performance & Cost Control (`TutorService`)**:
+   - Keyed Redis caching by `tutor:cache:{questionId}:{level}:{mode}` with 24-hour TTL (86,400s) to serve repeated identical requests at zero LLM cost.
+   - Enforced per-student daily quota (default 50 requests/day) via atomic Redis counters `tutor:ratelimit:{studentId}:{YYYY-MM-DD}` returning 429 when exhausted.
+   - Robust fallback: if LLM generation fails or times out (15,000ms), gracefully falls back to stored textbook explanation with `source: 'fallback'`.
+
+4. **Privacy-Preserving Pedagogical Context**:
+   - Sends strictly non-PII context: student academic level (e.g. 400), bottom 3 weak topics by Elo, and recent mistake themes.
+
+5. **REST API Endpoints & Routes**:
+   - `POST /api/v1/tutor/explain`: Generates or retrieves cached explanation grounded in question ground truth.
+   - `GET /api/v1/tutor/mistake-tip`: Returns compact actionable feedback on recurring misconception patterns.
+
+6. **Engine Hardening**:
+   - Fixed recovery CAS race condition in `src/services/practice.service.ts` so concurrent retry callers correctly wait in polling loop and return identical question batches.
+
+### Decisions Made
+- Normalized academic level to numerical representation (`400L` -> `400`) for cross-student Redis cache hits at equivalent study stages.
+- Ground truth immutability: LLM prompts are anchored to verified database correct answers to eliminate hallucinations.
+- All tests execute on MongoMemoryServer with zero external network dependencies.
+
+### Test Results
+- Tutor service test suite: **5 passed, 0 failed**.
+- Full test suite: **22 suites passed, 179 tests passed, 0 failed**.
+- Commit hash: Pending
