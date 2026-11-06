@@ -11,6 +11,14 @@ export class StudyPlanController {
     return sendResponse(res, 201, 'Study plan generated successfully', { plan });
   };
 
+  getDailyPlan = async (req: Request, res: Response) => {
+    // @ts-ignore
+    const studentId = req.user.id || req.user._id;
+    const courseId = req.query.courseId as string | undefined;
+    const dailyPlan = await studyPlanService.getDailyPlan(studentId, courseId);
+    return sendResponse(res, 200, 'Daily study plan retrieved successfully', dailyPlan);
+  };
+
   getActivePlan = async (req: Request, res: Response) => {
     // @ts-ignore
     const studentId = req.user.id || req.user._id;

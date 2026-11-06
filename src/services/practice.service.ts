@@ -9,6 +9,7 @@ import { aiQueue } from '../jobs/ai.job';
 import { examQueue } from '../jobs/exam.job';
 import { getLevelConfig } from '../config/academicLevels';
 import { PracticeSession } from '../models/practice.model';
+import { ScoreSnapshot } from '../models/scoreSnapshot.model';
 import { scoreService } from './score.service';
 import { getStrategy } from './strategies/strategyRegistry';
 import { createPRNG } from '../utils/prng';
@@ -1376,6 +1377,193 @@ export class PracticeService {
 
   async listAllSessions(options: SessionQueryOptions) {
     return practiceRepository.findAllSessions(options);
+  }
+
+  /**
+   * Generates a pedagogical session summary:
+   * - IDOR check (session owner or lecturer/admin)
+   * - Score change & predicted score (from ScoreSnapshot and previous snapshots)
+   * - Topics improved (topics with correct answers or positive Elo gain)
+   * - Focus areas for next session (struggles / missed topics)
+   * - Constructive and honest pedagogical feedback
+   */
+  async getSessionSummary(sessionId: string, user: any) {
+    const session = await practiceRepository.findById(sessionId);
+    if (!session) {
+      throw new AppError('Session not found', 404);
+    }
+
+    const sessionStudentId = (session.studentId?._id || session.studentId)?.toString();
+    const requestingUserId = (user?._id || user?.id)?.toString();
+    const isOwner = sessionStudentId === requestingUserId;
+    const isStaff = user?.role === 'admin' || user?.role === 'lecturer' || (user?.roles && (user.roles.includes('admin') || user.roles.includes('lecturer')));
+
+    if (!isOwner && !isStaff) {
+      throw new AppError('Forbidden: you do not have permission to access this session summary', 403);
+    }
+
+    // 1. Fetch ScoreSnapshot for this session
+    const currentSnapshot = await ScoreSnapshot.findOne({ sessionId: session._id }).lean();
+
+    // 2. Fetch previous ScoreSnapshot for comparison (to compute delta)
+    let previousSnapshot: any = null;
+    let scoreDelta: number | null = null;
+    if (currentSnapshot) {
+      previousSnapshot = await ScoreSnapshot.findOne({
+        studentId: session.studentId,
+        courseId: session.courseId,
+        createdAt: { $lt: currentSnapshot.createdAt },
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      if (previousSnapshot) {
+        scoreDelta = Math.round((currentSnapshot.predictedScore - previousSnapshot.predictedScore) * 10) / 10;
+      }
+    }
+
+    // 3. Analyze Question Performance by Topic
+    const topicStats: Record<string, { topicId: string; name: string; total: number; correct: number; struggles: number }> = {};
+    (session.questionsServed || []).forEach((q: any) => {
+      const topicId = (q.topicId?._id || q.topicId || q.questionId?.topicId?._id || q.questionId?.topicId)?.toString() || 'general';
+      const topicName = q.topicId?.name || q.questionId?.topicId?.name || 'Topic';
+      if (!topicStats[topicId]) {
+        topicStats[topicId] = { topicId, name: topicName, total: 0, correct: 0, struggles: 0 };
+      }
+      topicStats[topicId].total += 1;
+      if (q.correct === true) {
+        topicStats[topicId].correct += 1;
+      }
+      if (q.flags && (q.flags.includes('STRUGGLE') || q.flags.includes('GUESS'))) {
+        topicStats[topicId].struggles += 1;
+      }
+    });
+
+    const topicsImproved: Array<{ topicId: string; name: string; accuracy: number; questionsAnswered: number }> = [];
+    const focusForNextTime: Array<{ topicId: string; name: string; accuracy: number; reason: string }> = [];
+
+    Object.values(topicStats).forEach((t) => {
+      const accuracy = t.total > 0 ? Math.round((t.correct / t.total) * 100) : 0;
+      if (accuracy >= 60) {
+        topicsImproved.push({
+          topicId: t.topicId,
+          name: t.name,
+          accuracy,
+          questionsAnswered: t.total,
+        });
+      } else {
+        focusForNextTime.push({
+          topicId: t.topicId,
+          name: t.name,
+          accuracy,
+          reason: t.struggles > 0 
+            ? `Low accuracy (${accuracy}%) with detected hesitation/struggles.` 
+            : `Accuracy at ${accuracy}%. Needs targeted concept reinforcement.`,
+        });
+      }
+    });
+
+    // 4. Constructive, encouraging, and honest feedback
+    const answeredCount = session.questionsAnswered || session.questionsServed?.filter((q: any) => q.correct !== null && q.correct !== undefined).length || 0;
+    const correctCount = session.correctAnswers || session.questionsServed?.filter((q: any) => q.correct === true).length || 0;
+    const accuracyPercent = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+
+    let pedagogicalTone = '';
+    if (accuracyPercent >= 80) {
+      pedagogicalTone = 'Outstanding performance! You displayed strong conceptual mastery across the topics served. Keep building on this momentum.';
+    } else if (accuracyPercent >= 60) {
+      pedagogicalTone = 'Good solid effort today. Your fundamentals are taking shape, and focusing on the identified struggle areas will help boost your score to the next grade band.';
+    } else {
+      pedagogicalTone = 'A productive diagnostic sitting. Working on difficult topics is how mastery is built; review your missed questions and revisit the explanations before your next session.';
+    }
+
+    return {
+      sessionId: session._id,
+      courseId: session.courseId,
+      status: session.status,
+      mode: session.mode,
+      createdAt: (session as any).createdAt,
+      endedAt: session.endedAt || (session as any).updatedAt,
+      accuracy: accuracyPercent,
+      questionsAnswered: answeredCount,
+      correctAnswers: correctCount,
+      predictedScore: currentSnapshot?.predictedScore ?? null,
+      confidenceRange: currentSnapshot?.confidenceRange ?? null,
+      gradeBand: currentSnapshot?.gradeBand ?? null,
+      scoreDelta,
+      previousScore: previousSnapshot?.predictedScore ?? null,
+      topicsImproved,
+      focusForNextTime,
+      feedback: pedagogicalTone,
+    };
+  }
+
+  /**
+   * Retrieves the complete adaptive decision log and selection audit trail for a session:
+   * Accessible by the session owner or lecturers/admins for live demonstration and defense.
+   */
+  async getSessionDecisionLog(sessionId: string, user: any) {
+    const session = await practiceRepository.findById(sessionId);
+    if (!session) {
+      throw new AppError('Session not found', 404);
+    }
+
+    const sessionStudentId = (session.studentId?._id || session.studentId)?.toString();
+    const requestingUserId = (user?._id || user?.id)?.toString();
+    const isOwner = sessionStudentId === requestingUserId;
+    const isStaff = user?.role === 'admin' || user?.role === 'lecturer' || (user?.roles && (user.roles.includes('admin') || user.roles.includes('lecturer')));
+
+    if (!isOwner && !isStaff) {
+      throw new AppError('Forbidden: you do not have permission to view the decision logs for this session', 403);
+    }
+
+    const decisionLogs = await AdaptiveDecisionLog.find({ sessionId: session._id })
+      .populate('questionId', 'questionText type difficulty eloRating')
+      .populate('topicId', 'name')
+      .sort({ timestamp: 1, createdAt: 1 })
+      .lean();
+
+    // Aggregate audit statistics
+    const bucketBreakdown: Record<string, number> = {};
+    let confidenceBuildersTriggered = 0;
+    let rotationGuardInterventions = 0;
+    let leitnerReviewsServed = 0;
+
+    decisionLogs.forEach((log) => {
+      bucketBreakdown[log.bucket] = (bucketBreakdown[log.bucket] || 0) + 1;
+      if (log.bucket === 'confidence_builder') confidenceBuildersTriggered++;
+      if (log.bucket === 'leitner_review') leitnerReviewsServed++;
+      if (log.flags && log.flags.includes('ROTATION_GUARD')) rotationGuardInterventions++;
+    });
+
+    return {
+      sessionId: session._id,
+      studentId: session.studentId,
+      courseId: session.courseId,
+      strategy: session.strategy,
+      chunkSequence: session.chunkSequence,
+      totalDecisions: decisionLogs.length,
+      bucketBreakdown,
+      auditHighlights: {
+        confidenceBuildersTriggered,
+        rotationGuardInterventions,
+        leitnerReviewsServed,
+      },
+      decisions: decisionLogs.map((d: any, index: number) => ({
+        step: index + 1,
+        questionId: d.questionId?._id || d.questionId,
+        questionText: d.questionId?.questionText || 'Question item',
+        topicId: d.topicId?._id || d.topicId,
+        topicName: d.topicId?.name || 'Topic',
+        bucket: d.bucket,
+        studentElo: d.studentElo,
+        targetElo: d.targetElo,
+        questionElo: d.questionElo,
+        reason: d.reason,
+        flags: d.flags || [],
+        timestamp: d.timestamp || d.createdAt,
+      })),
+    };
   }
 }
 export const practiceService = new PracticeService();

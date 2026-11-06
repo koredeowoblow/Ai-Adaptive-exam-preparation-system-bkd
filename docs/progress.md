@@ -85,3 +85,43 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Tutor service test suite: **5 passed, 0 failed**.
 - Full test suite: **22 suites passed, 179 tests passed, 0 failed**.
 - Commit hash: `1826545`
+
+---
+
+## Milestone 3 (M3): Student Experience Backend & Pedagogical Feedback
+
+### What was done
+1. **Session Summary & Performance Delta (`GET /api/v1/practice-sessions/:id/summary`)**:
+   - Computes score progression delta by comparing the current session's `ScoreSnapshot` to the previous completed snapshot.
+   - Extracts topics improved (accuracy $\ge 60\%$) and topics requiring focus (hesitations, struggles, accuracy $< 60\%$).
+   - Returns constructive, honest pedagogical feedback pitched to student accomplishment.
+   - Protected with IDOR authorization (forbids unauthorized students with 403).
+
+2. **Target Score Goal Tracking (`PUT /api/v1/students/target-score` & `GET /api/v1/students/target-progress`)**:
+   - Enables students to set target scores (0–100) and target grade bands.
+   - Tracks marks remaining to target and provides historical snapshot trajectory for frontend charts.
+   - Dynamic recommendation based on distance to goal.
+
+3. **Targeted 20-Minute Daily Study Plan (`GET /api/v1/study-plans/daily`)**:
+   - Pinpoints weakest syllabus concept using living Elo ratings from `MasteryRecord`.
+   - Incorporates due spaced repetition cards from `ReviewDeckService.getDueCards`.
+   - Adapts to exam proximity: `learning` ($> 14$ days), `revision` ($\le 14$ days), or `mock_suggestion` ($\le 3$ days).
+   - Generates actionable daily checklist and session blueprint.
+
+4. **Streak & Milestone Rewards (`GET /api/v1/students/streak-and-milestones`)**:
+   - Exposes current and longest consecutive study streaks.
+   - Computes unlocked milestone badges: First Step (1 session), Steady Striver (5 sessions), Century Club (100 questions), Topic Master (Elo $\ge 1100$), and 7-Day Champion.
+
+5. **Decision Log Viewer (`GET /api/v1/practice-sessions/:id/decision-log`)**:
+   - Complete item-by-item selection decisions (bucket, target Elo, student Elo, selection reason, flags).
+   - Summary statistics on confidence builders, rotation interventions, and Leitner reviews.
+   - IDOR security guard protecting student privacy.
+
+### Decisions Made
+- All summary and decision log endpoints strictly verify student ownership (`session.studentId === req.user.id`) or require lecturer/admin role to prevent IDOR vulnerabilities.
+- Target scores default to 70% ('A' band) if unset, with graceful fallback for students without prior assessment history.
+
+### Test Results
+- Student experience test suite: **9 passed, 0 failed**.
+- Full test suite: **23 suites passed, 188 tests passed, 0 failed**.
+- Commit hash: Pending

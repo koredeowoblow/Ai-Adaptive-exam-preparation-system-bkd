@@ -3,6 +3,8 @@ import { StudyPlan } from '../models/studyPlan.model';
 import { Student } from '../models/student.model';
 import { Course } from '../models/course.model';
 import { Topic } from '../models/topic.model';
+import { MasteryRecord } from '../models/mastery.model';
+import { reviewDeckService } from './reviewDeck.service';
 import { AppError } from '../utils/AppError';
 import {
   calculatePlanStartDateLagos,
@@ -525,6 +527,143 @@ export class StudyPlanService {
       totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
     return { totalTasks, completedTasks, completionPercentage };
+  }
+
+  /**
+   * Generates a targeted 20-minute daily study plan:
+   * - Weak topic identification via Elo mastery
+   * - Due Leitner review flashcards
+   * - Exam countdown mode resolution
+   * - Actionable checklist and recommended session blueprint
+   */
+  async getDailyPlan(studentId: string, courseId?: string) {
+    if (!mongoose.isValidObjectId(studentId)) {
+      throw new AppError('Invalid student ID format', 400);
+    }
+
+    const sId = new Types.ObjectId(studentId);
+    const student = await Student.findById(sId)
+      .populate('enrolledCourseIds', 'title code')
+      .lean();
+
+    if (!student) {
+      throw new AppError('Student not found', 404);
+    }
+
+    // 1. Determine exam countdown status
+    const todayStr = getLagosTodayString();
+    let examDate: string | null = null;
+    let daysUntilExam: number | null = null;
+    let countdownMode: 'learning' | 'revision' | 'mock_suggestion' = 'learning';
+
+    if (courseId && (student as any).courseExamDates && (student as any).courseExamDates[courseId]) {
+      examDate = (student as any).courseExamDates[courseId];
+    } else {
+      examDate = student.nextExamDate || null;
+    }
+
+    if (examDate && examDate >= todayStr) {
+      daysUntilExam = getDaysBetweenDates(todayStr, examDate);
+      if (daysUntilExam <= 3) {
+        countdownMode = 'mock_suggestion';
+      } else if (daysUntilExam <= 14) {
+        countdownMode = 'revision';
+      } else {
+        countdownMode = 'learning';
+      }
+    }
+
+    // 2. Identify weak topic
+    const masteryFilter: any = { studentId: sId };
+    if (courseId && mongoose.isValidObjectId(courseId)) {
+      masteryFilter.courseId = new Types.ObjectId(courseId);
+    }
+
+    const weakMasteries = await MasteryRecord.find(masteryFilter)
+      .sort({ eloRating: 1 })
+      .populate('topicId', 'name courseId')
+      .populate('courseId', 'title code')
+      .lean();
+
+    let weakTopic: any = null;
+    let weakElo = 1000;
+
+    if (weakMasteries.length > 0 && weakMasteries[0].topicId) {
+      weakTopic = weakMasteries[0].topicId;
+      weakElo = weakMasteries[0].eloRating;
+    } else {
+      // Fallback: pick first topic in student's enrolled courses
+      const courseFilter: any = {};
+      if (courseId && mongoose.isValidObjectId(courseId)) {
+        courseFilter.courseId = new Types.ObjectId(courseId);
+      } else if (student.enrolledCourseIds && student.enrolledCourseIds.length > 0) {
+        courseFilter.courseId = { $in: (student.enrolledCourseIds as any[]).map((c: any) => c._id || c) };
+      }
+      weakTopic = await Topic.findOne(courseFilter).populate('courseId', 'title code').lean();
+    }
+
+    // 3. Due Leitner cards
+    const dueCards = await reviewDeckService.getDueCards(studentId, courseId, 5);
+
+    const weakTopicName = weakTopic?.name || 'Core Engineering Fundamentals';
+    const weakTopicCourseId = weakTopic?.courseId?._id || weakTopic?.courseId || courseId || null;
+
+    // 4. Checklist items
+    const checklist = [
+      {
+        id: 'review_cards',
+        title: dueCards.length > 0 ? `Review ${dueCards.length} Due Leitner Flashcard${dueCards.length > 1 ? 's' : ''}` : 'No due flashcards today',
+        description: 'Spaced repetition recall drill to prevent forgetting',
+        durationMinutes: 5,
+        completed: dueCards.length === 0,
+      },
+      {
+        id: 'practice_drill',
+        title: `10-Question Adaptive Drill on ${weakTopicName}`,
+        description: 'Targeted practice calibrated to your current mastery level',
+        durationMinutes: 12,
+        completed: false,
+      },
+      {
+        id: 'tutor_review',
+        title: 'Concept debrief with AI Tutor on missed items',
+        description: 'Level-pitched explanations grounded in step-by-step reasoning',
+        durationMinutes: 3,
+        completed: false,
+      },
+    ];
+
+    return {
+      date: todayStr,
+      estimatedMinutes: 20,
+      countdown: {
+        mode: countdownMode,
+        daysUntilExam,
+        examDate,
+      },
+      weakTopic: weakTopic ? {
+        topicId: weakTopic._id,
+        name: weakTopicName,
+        courseId: weakTopicCourseId,
+        currentElo: weakElo,
+      } : null,
+      dueReviewCardsCount: dueCards.length,
+      dueCards: dueCards.map((c: any) => ({
+        cardId: c._id,
+        questionId: c.questionId?._id || c.questionId,
+        questionText: c.questionId?.questionText || 'Review card question',
+        box: c.box,
+        topicName: c.topicId?.name || 'Concept',
+      })),
+      recommendedSession: {
+        mode: countdownMode === 'mock_suggestion' ? 'mock' : 'quick',
+        topicId: weakTopic?._id || null,
+        courseId: weakTopicCourseId,
+        questionCount: 10,
+        timeBudgetSeconds: 1200,
+      },
+      checklist,
+    };
   }
 }
 

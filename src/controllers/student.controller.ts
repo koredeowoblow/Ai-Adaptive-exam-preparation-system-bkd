@@ -11,6 +11,28 @@ export class StudentController {
     return sendResponse(res, 200, 'Student profile retrieved successfully', profile);
   };
 
+  updateTargetScore = async (req: Request, res: Response) => {
+    // @ts-ignore
+    const studentId = req.user.id || req.user._id;
+    const result = await studentService.updateTargetScore(studentId, req.body);
+    return sendResponse(res, 200, 'Target score updated successfully', result);
+  };
+
+  getTargetProgress = async (req: Request, res: Response) => {
+    // @ts-ignore
+    const studentId = req.user.id || req.user._id;
+    const courseId = req.query.courseId as string | undefined;
+    const progress = await studentService.getTargetProgress(studentId, courseId);
+    return sendResponse(res, 200, 'Target progress retrieved successfully', progress);
+  };
+
+  getStreakAndMilestones = async (req: Request, res: Response) => {
+    // @ts-ignore
+    const studentId = req.user.id || req.user._id;
+    const data = await studentService.getStreakAndMilestones(studentId);
+    return sendResponse(res, 200, 'Streak and milestones retrieved successfully', data);
+  };
+
   updateProfile = async (req: Request, res: Response) => {
     // @ts-ignore
     const studentId = req.user.id;

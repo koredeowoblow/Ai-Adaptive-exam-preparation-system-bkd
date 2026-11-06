@@ -25,6 +25,8 @@ const router = Router();
 router.use(protect); // All practice routes require auth
 
 router.post('/start', validateRequest(startSessionSchema), asyncHandler(practiceController.startSession));
+router.get('/:id/summary', asyncHandler(practiceController.getSessionSummary));
+router.get('/:id/decision-log', asyncHandler(practiceController.getSessionDecisionLog));
 router.get('/:id', asyncHandler(practiceController.getSession));
 router.post('/:id/anticheat-event', validateRequest(logAntiCheatEventsSchema), asyncHandler(practiceController.logAntiCheatEvents));
 router.post('/:id/submit-chunk', validateRequest(submitChunkAnswersSchema), asyncHandler(practiceController.submitChunkAnswers));

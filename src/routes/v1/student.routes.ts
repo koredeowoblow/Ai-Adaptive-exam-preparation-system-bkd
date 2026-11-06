@@ -32,6 +32,9 @@ router.use(protect);
  *         description: Student not found
  */
 router.get('/profile', asyncHandler(studentController.getProfile));
+router.put('/target-score', asyncHandler(studentController.updateTargetScore));
+router.get('/target-progress', asyncHandler(studentController.getTargetProgress));
+router.get('/streak-and-milestones', asyncHandler(studentController.getStreakAndMilestones));
 router.put('/profile', validateRequest(updateStudentProfileSchema), asyncHandler(studentController.updateProfile));
 router.put('/course-exam-dates', validateRequest(updateCourseExamDatesSchema), asyncHandler(studentController.updateCourseExamDates));
 router.put('/me/course-exam-dates', validateRequest(updateCourseExamDatesSchema), asyncHandler(studentController.updateCourseExamDates));

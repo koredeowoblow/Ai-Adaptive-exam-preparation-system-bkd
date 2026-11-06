@@ -18,6 +18,20 @@ export class PracticeController {
     return sendResponse(res, 200, 'Session started', result);
   };
 
+  getSessionSummary = async (req: Request, res: Response) => {
+    // @ts-ignore
+    const user = req.user;
+    const summary = await practiceService.getSessionSummary(req.params.id as string, user);
+    return sendResponse(res, 200, 'Session summary retrieved successfully', summary);
+  };
+
+  getSessionDecisionLog = async (req: Request, res: Response) => {
+    // @ts-ignore
+    const user = req.user;
+    const decisionLog = await practiceService.getSessionDecisionLog(req.params.id as string, user);
+    return sendResponse(res, 200, 'Session decision log retrieved successfully', decisionLog);
+  };
+
   getSession = async (req: Request, res: Response) => {
     // @ts-ignore
     const user = req.user;

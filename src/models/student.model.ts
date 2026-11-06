@@ -51,6 +51,26 @@ const StudentSchema = new Schema<IStudentDocument>(
         ref: 'Role',
       }
     ],
+    targetScore: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: 70,
+    },
+    targetGrade: {
+      type: String,
+      enum: ['A', 'B', 'C', 'D'],
+      default: 'A',
+    },
+    targetCourseId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Course',
+    },
+    targetExamDate: {
+      type: String,
+      default: null,
+      trim: true,
+    },
     isOnboarded: {
       type: Boolean,
       default: false,
