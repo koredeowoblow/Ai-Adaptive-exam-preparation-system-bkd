@@ -17,6 +17,7 @@ import { QuestionSelectionContext } from '../types/adaptive.types';
 import { adaptiveConfig, SelectionStrategyName } from '../config/adaptive.config';
 import { reviewDeckService } from './reviewDeck.service';
 import { Student } from '../models/student.model';
+import { IClock, systemClock } from '../utils/clock';
 import crypto from 'crypto';
 
 export function resolveServerStrategy(
@@ -25,7 +26,7 @@ export function resolveServerStrategy(
 ): SelectionStrategyName {
   // Test and simulation path: allow explicit strategy if provided
   if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'simulation') {
-    if (clientStrategy && ['random', 'baseline_elo', 'advanced_adaptive'].includes(clientStrategy)) {
+    if (clientStrategy && ['random', 'baseline_elo', 'advanced_adaptive', 'oracle_p_target'].includes(clientStrategy)) {
       return clientStrategy as SelectionStrategyName;
     }
   }
@@ -253,6 +254,18 @@ export function sanitizeNextQuestions(questions: any[]) {
 
 export class PracticeService {
   private inFlightStarts = new Map<string, Promise<any>>();
+  private clock: IClock = systemClock;
+
+  setClock(clock: IClock) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new AppError('Cannot inject mock clock in production environment', 403);
+    }
+    this.clock = clock;
+  }
+
+  getClock(): IClock {
+    return this.clock;
+  }
 
   async startSession(studentId: string, data: StartSessionDTO, tokenUser: any) {
     const resolvedMode: 'quick' | 'mock' | 'diagnostic' =
@@ -476,7 +489,7 @@ export class PracticeService {
       const questionsServed: any[] = selectedResults.map((item) => ({
         submissionId: `batch_${crypto.randomUUID()}`,
         questionId: item.question._id,
-        topicId: item.question.topicId,
+        topicId: item.question.topicId?._id || item.question.topicId || item.decisionLog.topicId,
         difficulty: item.question.eloRating || 1,
         gradingStatus: 'PENDING',
         flags: item.decisionLog.flags,
@@ -753,6 +766,7 @@ export class PracticeService {
       if (!casLock) {
         throw new AppError('Concurrent chunk submission detected or chunk already processed', 409);
       }
+      session.chunkSequence = casLock.chunkSequence;
 
       const questionIds = data.answers.map((a) => a.questionId);
       const questions = await questionRepository.findManyByIds(questionIds);
@@ -762,7 +776,10 @@ export class PracticeService {
       // Step 1a: Atomic claim via findOneAndUpdate with ratingApplied: { $ne: true } BEFORE applying Elo
       for (const ans of data.answers) {
         const item = session.questionsServed.find(
-          (q: any) => (q.questionId?._id || q.questionId).toString() === ans.questionId
+          (q: any) =>
+            (q.questionId?._id || q.questionId).toString() === ans.questionId &&
+            q.selectedAnswer === undefined &&
+            q.writtenAnswer === undefined
         );
         if (!item) continue;
 
@@ -843,7 +860,19 @@ export class PracticeService {
       await session.save();
     }
 
-    // 2. Check if more questions are needed in this session
+    // 2. Check if active chunk still has unanswered items
+    const currentUncompleted = session.questionsServed.filter(
+      (q: any) => q.selectedAnswer === undefined && q.writtenAnswer === undefined
+    );
+    if (currentUncompleted.length > 0) {
+      return {
+        session: sanitizeSessionForClient(session),
+        nextQuestions: sanitizeNextQuestions(currentUncompleted),
+        isCompleted: false,
+      };
+    }
+
+    // Check if more questions are needed in this session
     const remainingToServe = session.totalQuestions - session.questionsServed.length;
 
     if (remainingToServe > 0) {
@@ -912,7 +941,7 @@ export class PracticeService {
       const newQuestionsServed: any[] = selectedResults.map((item) => ({
         submissionId: `batch_${crypto.randomUUID()}`,
         questionId: item.question._id,
-        topicId: item.question.topicId,
+        topicId: item.question.topicId?._id || item.question.topicId || item.decisionLog.topicId,
         difficulty: item.question.eloRating || 1,
         gradingStatus: 'PENDING',
         flags: item.decisionLog.flags,

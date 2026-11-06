@@ -20,6 +20,7 @@ export class ScoreSnapshotRepository {
     strongestTopics: string[];
     weakestTopics: string[];
     reconstructed?: boolean;
+    isApproximate?: boolean;
   }): Promise<IScoreSnapshotDocument> {
     const sessionObjectId = new Types.ObjectId(data.sessionId.toString());
     const studentObjectId = new Types.ObjectId(data.studentId.toString());
@@ -40,6 +41,7 @@ export class ScoreSnapshotRepository {
           strongestTopics: data.strongestTopics,
           weakestTopics: data.weakestTopics,
           reconstructed: data.reconstructed === true,
+          isApproximate: data.isApproximate === true,
         },
       },
       {

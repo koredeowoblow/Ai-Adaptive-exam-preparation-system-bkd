@@ -3,6 +3,7 @@ import { ReviewCard } from '../models/reviewDeck.model';
 import { Question } from '../models/question.model';
 import { LeitnerBox, ReviewDeckSummary, ReviewRating } from '../types/reviewDeck.types';
 import { AppError } from '../utils/AppError';
+import { IClock, systemClock } from '../utils/clock';
 
 export const LEITNER_INTERVALS: Record<number, number> = {
   1: 1,   // 1 day
@@ -13,6 +14,18 @@ export const LEITNER_INTERVALS: Record<number, number> = {
 };
 
 export class ReviewDeckService {
+  private clock: IClock = systemClock;
+
+  setClock(clock: IClock) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new AppError('Cannot inject mock clock in production environment', 403);
+    }
+    this.clock = clock;
+  }
+
+  getClock(): IClock {
+    return this.clock;
+  }
   /**
    * Automatically queues or resets a question to Box 1 when answered incorrectly
    */
@@ -47,7 +60,7 @@ export class ReviewDeckService {
         if (wasInHigherBox) {
           existingCard.totalLapses = (existingCard.totalLapses || 0) + 1;
         }
-        existingCard.nextReviewDate = new Date(); // Due immediately for review
+        existingCard.nextReviewDate = this.clock.now(); // Due immediately for review
         await existingCard.save();
       } else {
         await ReviewCard.create({
@@ -60,7 +73,7 @@ export class ReviewDeckService {
           consecutiveCorrect: 0,
           totalReviews: 0,
           totalLapses: 0,
-          nextReviewDate: new Date(),
+          nextReviewDate: this.clock.now(),
         });
       }
     } catch (err) {
@@ -93,11 +106,11 @@ export class ReviewDeckService {
       const card = await ReviewCard.findOne({ studentId: sId, questionId: qId });
       if (card) {
         card.totalReviews = (card.totalReviews || 0) + 1;
-        card.lastReviewedAt = new Date();
+        card.lastReviewedAt = this.clock.now();
         card.consecutiveCorrect = (card.consecutiveCorrect || 0) + 1;
         card.box = Math.min(5, (card.box || 1) + 1) as LeitnerBox;
         card.intervalDays = LEITNER_INTERVALS[card.box];
-        card.nextReviewDate = new Date(Date.now() + card.intervalDays * 86400000);
+        card.nextReviewDate = new Date(this.clock.now().getTime() + card.intervalDays * 86400000);
         await card.save();
       }
     } catch (err) {
@@ -138,7 +151,7 @@ export class ReviewDeckService {
       consecutiveCorrect: 0,
       totalReviews: 0,
       totalLapses: 0,
-      nextReviewDate: new Date(),
+      nextReviewDate: this.clock.now(),
     });
   }
 
@@ -148,7 +161,7 @@ export class ReviewDeckService {
   async getDueCards(studentId: string, courseId?: string, limit = 50) {
     const filter: any = {
       studentId: new Types.ObjectId(studentId),
-      nextReviewDate: { $lte: new Date() },
+      nextReviewDate: { $lte: this.clock.now() },
     };
 
     if (courseId) {
@@ -181,7 +194,7 @@ export class ReviewDeckService {
     }
 
     card.totalReviews = (card.totalReviews || 0) + 1;
-    card.lastReviewedAt = new Date();
+    card.lastReviewedAt = this.clock.now();
 
     if (rating === 'again') {
       // Demote to Box 1, due again in 1 day
@@ -191,19 +204,19 @@ export class ReviewDeckService {
       card.box = 1;
       card.intervalDays = LEITNER_INTERVALS[1];
       card.consecutiveCorrect = 0;
-      card.nextReviewDate = new Date(Date.now() + LEITNER_INTERVALS[1] * 86400000);
+      card.nextReviewDate = new Date(this.clock.now().getTime() + LEITNER_INTERVALS[1] * 86400000);
     } else if (rating === 'good') {
       // Advance by 1 Box (up to Box 5)
       card.box = Math.min(5, (card.box || 1) + 1) as LeitnerBox;
       card.intervalDays = LEITNER_INTERVALS[card.box];
       card.consecutiveCorrect = (card.consecutiveCorrect || 0) + 1;
-      card.nextReviewDate = new Date(Date.now() + card.intervalDays * 86400000);
+      card.nextReviewDate = new Date(this.clock.now().getTime() + card.intervalDays * 86400000);
     } else if (rating === 'easy') {
       // Advance by 2 Boxes (up to Box 5)
       card.box = Math.min(5, (card.box || 1) + 2) as LeitnerBox;
       card.intervalDays = LEITNER_INTERVALS[card.box];
       card.consecutiveCorrect = (card.consecutiveCorrect || 0) + 1;
-      card.nextReviewDate = new Date(Date.now() + card.intervalDays * 86400000);
+      card.nextReviewDate = new Date(this.clock.now().getTime() + card.intervalDays * 86400000);
     }
 
     await card.save();
@@ -221,7 +234,7 @@ export class ReviewDeckService {
     }
 
     const cards = await ReviewCard.find(matchStage).select('box nextReviewDate totalReviews totalLapses');
-    const now = new Date();
+    const now = this.clock.now();
 
     const boxes = {
       box1: 0,

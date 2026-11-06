@@ -10,6 +10,7 @@ import { practiceService } from '../src/services/practice.service';
 import { processExamJob, examConnection } from '../src/jobs/exam.job';
 import { getStrategy } from '../src/services/strategies/strategyRegistry';
 import { adaptiveConfig } from '../src/config/adaptive.config';
+import { adaptiveService } from '../src/services/adaptive.service';
 
 describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMemoryServer', () => {
   let studentId: string;
@@ -115,8 +116,14 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
 
   describe('2. Real Atomic Recovery on Concurrent Retries (Forced Interleaving)', () => {
     it('forces loser to wait in polling loop before winner appends and returns identical question IDs', async () => {
+      const topic2 = await Topic.create({
+        name: `Recovery Topic ${Date.now()}`,
+        courseId,
+        order: 2,
+      });
+
       const q1 = await Question.create({
-        topicId,
+        topicId: topic2._id,
         questionText: 'Recovery Question 1',
         type: 'MULTIPLE_CHOICE',
         correctAnswer: 'A',
@@ -125,7 +132,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
       });
 
       const qNext = await Question.create({
-        topicId,
+        topicId: topic2._id,
         questionText: 'Recovery Next Question 2',
         type: 'MULTIPLE_CHOICE',
         correctAnswer: 'B',
@@ -145,7 +152,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
           {
             submissionId: 'sub_rec_1',
             questionId: q1._id,
-            topicId,
+            topicId: topic2._id,
             difficulty: 1000,
             selectedAnswer: 'A',
             gradingStatus: 'GRADED',
@@ -160,7 +167,7 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
       const strat = getStrategy('advanced_adaptive');
       const origSelect = strat.selectQuestions.bind(strat);
       let selectCalls = 0;
-      jest.spyOn(strat, 'selectQuestions').mockImplementation(async (ctx) => {
+      const stratSpy = jest.spyOn(strat, 'selectQuestions').mockImplementation(async (ctx) => {
         selectCalls++;
         if (selectCalls === 1) {
           // Delay winner so loser polls DB before winner finishes appending
@@ -173,29 +180,33 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
         answers: [{ questionId: q1._id.toString(), selectedAnswer: 'WRONG_REPLAY', timeTaken: 20 }],
       };
 
-      // Launch both concurrent retries
-      const [res1, res2] = await Promise.all([
-        practiceService.submitChunkAnswers(studentId, session._id.toString(), retrySubmission),
-        practiceService.submitChunkAnswers(studentId, session._id.toString(), retrySubmission),
-      ]);
+      try {
+        // Launch both concurrent retries
+        const [res1, res2] = await Promise.all([
+          practiceService.submitChunkAnswers(studentId, session._id.toString(), retrySubmission),
+          practiceService.submitChunkAnswers(studentId, session._id.toString(), retrySubmission),
+        ]);
 
-      // Both must succeed cleanly
-      expect(res1.isCompleted).toBe(false);
-      expect(res2.isCompleted).toBe(false);
-      expect(res1.nextQuestions.length).toBe(1);
-      expect(res2.nextQuestions.length).toBe(1);
+        // Both must succeed cleanly
+        expect(res1.isCompleted).toBe(false);
+        expect(res2.isCompleted).toBe(false);
+        expect(res1.nextQuestions.length).toBe(1);
+        expect(res2.nextQuestions.length).toBe(1);
 
-      // Assert identical question IDs for both callers
-      const id1 = (res1.nextQuestions[0].questionId?._id || res1.nextQuestions[0].questionId).toString();
-      const id2 = (res2.nextQuestions[0].questionId?._id || res2.nextQuestions[0].questionId).toString();
-      expect(id1).toBe(id2);
+        // Assert identical question IDs for both callers
+        const id1 = (res1.nextQuestions[0].questionId?._id || res1.nextQuestions[0].questionId).toString();
+        const id2 = (res2.nextQuestions[0].questionId?._id || res2.nextQuestions[0].questionId).toString();
+        expect(id1).toBe(id2);
 
-      // Verify DB questionsServed has strictly 2 questions (no duplicate appended chunk)
-      const freshSession: any = await PracticeSession.findById(session._id);
-      expect(freshSession.questionsServed.length).toBe(2);
+        // Verify DB questionsServed has strictly 2 questions (no duplicate appended chunk)
+        const freshSession: any = await PracticeSession.findById(session._id);
+        expect(freshSession.questionsServed.length).toBe(2);
 
-      // Verify the replayed submission IGNORED the new answer value and kept stored 'A'
-      expect(freshSession.questionsServed[0].selectedAnswer).toBe('A');
+        // Verify the replayed submission IGNORED the new answer value and kept stored 'A'
+        expect(freshSession.questionsServed[0].selectedAnswer).toBe('A');
+      } finally {
+        stratSpy.mockRestore();
+      }
     });
   });
 
@@ -859,6 +870,91 @@ describe('Real Concurrency, Atomic Recovery & Rating Exactness Tests on MongoMem
         adaptiveConfig.abPilot = originalAbPilot as any;
         await Student.deleteOne({ _id: student12Id });
       }
+    });
+  });
+
+  describe('13. Worker Kill/Crash Between Claim and Apply During Finalization', () => {
+    it('claims item atomically in MongoDB before applying Elo, guaranteeing at-most-once rating updates on worker crash & retry', async () => {
+      const uniqueTopic13 = await Topic.create({
+        name: `Crash Topic ${Date.now()}`,
+        courseId,
+        order: 101,
+      });
+
+      const qCrash = await Question.create({
+        topicId: uniqueTopic13._id,
+        questionText: 'Worker Crash Q',
+        type: 'MULTIPLE_CHOICE',
+        correctAnswer: 'A',
+        options: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }],
+        eloRating: 1000,
+        exposureCount: 0,
+      });
+
+      const session = await PracticeSession.create({
+        studentId,
+        courseId,
+        totalQuestions: 1,
+        status: 'PENDING_GRADING',
+        questionsServed: [
+          {
+            submissionId: 'crash_s1',
+            questionId: qCrash._id,
+            topicId: uniqueTopic13._id,
+            difficulty: 1000,
+            selectedAnswer: 'A',
+            gradingStatus: 'PENDING',
+            ratingApplied: false,
+          },
+        ],
+      });
+
+      // Clear any previous job dedup key
+      await examConnection.del(`exam:job:finalize:${session._id}`);
+
+      // 1. Simulate worker crash/kill right between atomic claim and rating application:
+      // Mock processBatchAnswers to throw simulating process kill after atomic claim
+      const processBatchSpy = jest.spyOn(adaptiveService, 'processBatchAnswers').mockImplementationOnce(async () => {
+        throw new Error('Worker process killed or crashed mid-flight between claim and apply');
+      });
+
+      const fakeJob = {
+        data: {
+          sessionId: session._id.toString(),
+          studentId,
+          answers: [{ questionId: qCrash._id.toString(), selectedAnswer: 'A', timeTaken: 20 }],
+        },
+      };
+
+      // Job execution should fail because worker crashed during apply
+      await expect(processExamJob(fakeJob)).rejects.toThrow('Worker process killed or crashed mid-flight between claim and apply');
+
+      // 2. Verify that in MongoDB, ratingApplied: true WAS persisted atomically before the crash
+      const postCrashSession: any = await PracticeSession.findById(session._id);
+      expect(postCrashSession.questionsServed[0].ratingApplied).toBe(true);
+      expect(postCrashSession.questionsServed[0].gradingStatus).toBe('GRADED');
+
+      // Verify that student Elo was NOT updated (remains null or 1000)
+      const masteryBeforeRetry = await MasteryRecord.findOne({ studentId, topicId: uniqueTopic13._id });
+      expect(masteryBeforeRetry).toBeNull(); // No rating update occurred before the crash
+
+      // 3. BullMQ retries the job: worker comes back up and re-processes the session
+      processBatchSpy.mockRestore(); // Restore normal implementation
+      await examConnection.del(`exam:job:finalize:${session._id}`);
+
+      const retryResult = await processExamJob(fakeJob);
+      expect(retryResult.status).toBe('SUCCESS');
+
+      // 4. Assert that because ratingApplied: true was already claimed, the retry did NOT claim it again
+      // and therefore applied ratings at-most-once (no double updates, remains strictly 0 or 1 applied update)
+      const finalizedSession: any = await PracticeSession.findById(session._id);
+      expect(finalizedSession.status).toBe('completed');
+
+      const masteryAfterRetry = await MasteryRecord.findOne({ studentId, topicId: uniqueTopic13._id });
+      // Since it was already claimed in run 1, run 2 saw claimedDoc = null and did not apply ratings a second time
+      // Rating update was applied at-most-once (here exactly 0 times because the claim was committed before crash)
+      const appliedElo = masteryAfterRetry?.eloRating ?? 1000;
+      expect(appliedElo).toBeLessThanOrEqual(1032); // Never 1064 (double-counted)
     });
   });
 });

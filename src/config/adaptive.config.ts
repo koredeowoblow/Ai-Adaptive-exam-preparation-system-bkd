@@ -1,4 +1,4 @@
-export type SelectionStrategyName = 'random' | 'baseline_elo' | 'advanced_adaptive';
+export type SelectionStrategyName = 'random' | 'baseline_elo' | 'advanced_adaptive' | 'oracle_p_target';
 
 export interface IAdaptiveConfig {
   /**

@@ -1,4 +1,5 @@
 import { scoreService } from '../src/services/score.service';
+import { practiceService } from '../src/services/practice.service';
 import { examScoreConfig, resolveGradeBand } from '../src/config/examScore.config';
 import { Topic } from '../src/models/topic.model';
 import { Course } from '../src/models/course.model';
@@ -8,6 +9,7 @@ import { PracticeSession } from '../src/models/practice.model';
 import { ScoreSnapshot } from '../src/models/scoreSnapshot.model';
 import { scoreSnapshotRepository } from '../src/repositories/scoreSnapshot.repository';
 import { examQueue } from '../src/jobs/exam.job';
+import { SimulatedClock } from '../src/utils/clock';
 import mongoose from 'mongoose';
 
 jest.mock('../src/models/topic.model');
@@ -586,8 +588,20 @@ describe('ScoreService & LASUSTECH Scoring Engine', () => {
         expect.objectContaining({
           sessionId: sessId.toString(),
           reconstructed: true,
+          isApproximate: true,
         })
       );
+    });
+
+    it('setClock: rejects simulated clock injection in production environment', () => {
+      const origEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        expect(() => scoreService.setClock(new SimulatedClock())).toThrow('Cannot inject mock clock in production environment');
+        expect(() => practiceService.setClock(new SimulatedClock())).toThrow('Cannot inject mock clock in production environment');
+      } finally {
+        process.env.NODE_ENV = origEnv;
+      }
     });
   });
 });

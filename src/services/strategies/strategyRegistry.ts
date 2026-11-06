@@ -8,7 +8,15 @@ const strategyMap: Record<SelectionStrategyName, IQuestionSelectionStrategy> = {
   advanced_adaptive: new AdaptiveSelectionStrategy(),
   baseline_elo: new BaselineEloSelectionStrategy(),
   random: new RandomSelectionStrategy(),
+  oracle_p_target: new AdaptiveSelectionStrategy(), // Fallback default until registered with oracle context
 };
+
+/**
+ * Allows registering or overriding strategies (e.g. for simulations or plugins).
+ */
+export function registerStrategy(name: SelectionStrategyName | string, strategy: IQuestionSelectionStrategy) {
+  (strategyMap as any)[name] = strategy;
+}
 
 /**
  * Strategy Registry:

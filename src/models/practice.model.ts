@@ -90,7 +90,7 @@ const PracticeSessionSchema = new Schema<IPracticeSessionDocument>(
     lateSubmission: { type: Boolean, default: false },
     questionTypeMix: { type: String, enum: ['MIXED', 'OBJECTIVE_ONLY', 'THEORY_ONLY'], default: 'MIXED' },
     mode: { type: String, enum: ['quick', 'mock', 'diagnostic'], default: 'quick', required: true },
-    strategy: { type: String, enum: ['random', 'baseline_elo', 'advanced_adaptive'], default: 'advanced_adaptive' },
+    strategy: { type: String, enum: ['random', 'baseline_elo', 'advanced_adaptive', 'oracle_p_target'], default: 'advanced_adaptive' },
     seed: { type: String },
     chunkSequence: { type: Number, default: 0 },
     clampedMessage: { type: String }, // Populated when totalQuestions was clamped by the level cap

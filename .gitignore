@@ -36,5 +36,5 @@ Thumbs.db
 .agent
 
 # Reports (except final simulation outputs)
-reports/
+reports/*
 !reports/simulation/

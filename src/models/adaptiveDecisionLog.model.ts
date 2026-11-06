@@ -29,7 +29,7 @@ export const AdaptiveDecisionLogSchema = new Schema<IAdaptiveDecisionLogDocument
     topicId: { type: Schema.Types.ObjectId, ref: 'Topic', required: true },
     strategy: {
       type: String,
-      enum: ['random', 'baseline_elo', 'advanced_adaptive'],
+      enum: ['random', 'baseline_elo', 'advanced_adaptive', 'oracle_p_target'],
       required: true,
     },
     bucket: {

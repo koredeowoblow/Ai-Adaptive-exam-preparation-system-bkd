@@ -173,15 +173,38 @@ export const processExamJob = async (job: Job | any) => {
           existingAns.gradingStatus = 'PENDING';
         }
       } else {
-        const alreadyGraded = existingAns.gradingStatus === 'GRADED' || existingAns.ratingApplied === true;
         const isCorrect = question.correctAnswer === ans.selectedAnswer;
         existingAns.selectedAnswer = ans.selectedAnswer;
         existingAns.correct = isCorrect;
         existingAns.gradingStatus = 'GRADED';
-        existingAns.ratingApplied = true;
 
-        // Only process Elo update if not already graded (prevents double-counting from chunk submissions)
-        if (!alreadyGraded) {
+        // ATOMIC CLAIM: persist ratingApplied: true in MongoDB BEFORE applying ratings.
+        // Exactly matches the chunk path: only claimed items receive Elo rating updates.
+        const claimedDoc = await PracticeSession.findOneAndUpdate(
+          {
+            _id: sessionId,
+            questionsServed: {
+              $elemMatch: {
+                questionId: question._id,
+                ratingApplied: { $ne: true },
+              },
+            },
+          },
+          {
+            $set: {
+              'questionsServed.$.selectedAnswer': ans.selectedAnswer,
+              'questionsServed.$.correct': isCorrect,
+              'questionsServed.$.gradingStatus': 'GRADED',
+              'questionsServed.$.ratingApplied': true,
+              'questionsServed.$.timeTaken': ans.timeTaken || existingAns.timeTaken || 0,
+              'questionsServed.$.answeredAt': new Date(),
+            },
+          },
+          { returnDocument: 'after' }
+        );
+
+        if (claimedDoc) {
+          existingAns.ratingApplied = true;
           batchAdaptiveAnswers.push({
             topicId: topicIdStr,
             questionId: question._id.toString(),

@@ -14,7 +14,9 @@ describe('Spaced Repetition Review Deck (Leitner System) Tests', () => {
   let question2: any;
 
   beforeAll(async () => {
-    await mongoose.connect(env.MONGODB_URI);
+    if (mongoose.connection.readyState !== 1) {
+      await mongoose.connect(env.MONGODB_URI);
+    }
   });
 
   afterAll(async () => {

@@ -18,8 +18,21 @@ import {
 } from '../types/score.types';
 import { AppError } from '../utils/AppError';
 import { examQueue } from '../jobs/exam.job';
+import { IClock, systemClock } from '../utils/clock';
 
 export class ScoreService {
+  private clock: IClock = systemClock;
+
+  setClock(clock: IClock) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new AppError('Cannot inject mock clock in production environment', 403);
+    }
+    this.clock = clock;
+  }
+
+  getClock(): IClock {
+    return this.clock;
+  }
   /**
    * Probability formula based on the Bradley-Terry / Elo logistic model.
    *
@@ -173,7 +186,7 @@ export class ScoreService {
       return 0;
     }
 
-    const now = Date.now();
+    const now = this.clock.now().getTime();
     const halfLifeDays = examScoreConfig.recency.halfLifeDays;
     const lambda = Math.LN2 / halfLifeDays; // Continuous exponential decay rate
 
@@ -513,7 +526,7 @@ export class ScoreService {
       gradeBand,
       status: 'VALID',
       subjectScores,
-      lastCalculatedAt: new Date(),
+      lastCalculatedAt: this.clock.now(),
     };
   }
 
@@ -574,6 +587,7 @@ export class ScoreService {
       strongestTopics: subjectScore.strongestTopics.map((s) => s.name),
       weakestTopics: subjectScore.weakestTopics.map((w) => w.name),
       reconstructed: options.reconstructed === true,
+      isApproximate: options.reconstructed === true,
     });
   }
 

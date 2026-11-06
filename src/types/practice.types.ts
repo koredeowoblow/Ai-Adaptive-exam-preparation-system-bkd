@@ -1,4 +1,5 @@
 import { Document, Types } from 'mongoose';
+import { SelectionStrategyName } from '../config/adaptive.config';
 
 export type QuestionTypeMix = 'MIXED' | 'OBJECTIVE_ONLY' | 'THEORY_ONLY';
 
@@ -78,7 +79,7 @@ export interface IPracticeSession {
   lateSubmission?: boolean;
   questionTypeMix?: QuestionTypeMix;
   mode?: 'quick' | 'mock' | 'diagnostic';
-  strategy?: 'random' | 'baseline_elo' | 'advanced_adaptive';
+  strategy?: SelectionStrategyName;
   seed?: number | string;
   chunkSequence?: number;
   clampedMessage?: string; // Set when totalQuestions was clamped by the level cap
@@ -98,7 +99,7 @@ export interface StartSessionDTO {
   totalQuestions?: number;
   questionType?: QuestionTypeMix;
   mode?: 'quick' | 'mock' | 'diagnostic';
-  strategy?: 'random' | 'baseline_elo' | 'advanced_adaptive';
+  strategy?: SelectionStrategyName;
   seed?: number | string;
 }
 

@@ -90,6 +90,7 @@ export interface IScoreSnapshotDocument extends Document {
   strongestTopics: string[];
   weakestTopics: string[];
   reconstructed?: boolean;
+  isApproximate?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

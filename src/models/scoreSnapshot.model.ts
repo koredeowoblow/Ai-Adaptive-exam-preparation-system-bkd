@@ -69,6 +69,10 @@ const ScoreSnapshotSchema = new Schema<IScoreSnapshotDocument>(
       type: Boolean,
       default: false,
     },
+    isApproximate: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,

@@ -258,7 +258,19 @@ describe('Chunked Adaptive Serving, Rating Single-Update Proof & Hardening Integ
       };
 
       (practiceRepository.findById as jest.Mock).mockResolvedValue(mockSession);
-      (PracticeSession.findOneAndUpdate as jest.Mock).mockResolvedValue(mockSession);
+      (PracticeSession.findOneAndUpdate as jest.Mock).mockImplementation((filter: any) => {
+        if (filter?.questionsServed?.$elemMatch?.ratingApplied?.$ne === true) {
+          const item = mockSession.questionsServed.find((q: any) => {
+            const qId = (q.questionId?._id || q.questionId)?.toString();
+            const targetId = filter.questionsServed.$elemMatch.questionId?.toString();
+            return qId === targetId;
+          });
+          if (item && item.ratingApplied === true) {
+            return Promise.resolve(null);
+          }
+        }
+        return Promise.resolve(mockSession);
+      });
 
       // Initial ratings: Student = 1000, Question = 1000
       expect(statefulMastery.eloRating).toBe(1000);
@@ -336,7 +348,19 @@ describe('Chunked Adaptive Serving, Rating Single-Update Proof & Hardening Integ
       };
 
       (practiceRepository.findById as jest.Mock).mockResolvedValue(mockSession);
-      (PracticeSession.findOneAndUpdate as jest.Mock).mockResolvedValue(mockSession);
+      (PracticeSession.findOneAndUpdate as jest.Mock).mockImplementation((filter: any) => {
+        if (filter?.questionsServed?.$elemMatch?.ratingApplied?.$ne === true) {
+          const item = mockSession.questionsServed.find((q: any) => {
+            const qId = (q.questionId?._id || q.questionId)?.toString();
+            const targetId = filter.questionsServed.$elemMatch.questionId?.toString();
+            return qId === targetId;
+          });
+          if (item && item.ratingApplied === true) {
+            return Promise.resolve(null);
+          }
+        }
+        return Promise.resolve(mockSession);
+      });
       (questionRepository.findManyByIds as jest.Mock).mockResolvedValue([chunk1Q]);
       (questionRepository.findManyOptimalQuestions as jest.Mock).mockResolvedValue([chunk2Q]);
       (studentRepository.findById as jest.Mock).mockResolvedValue({ _id: studentId });
