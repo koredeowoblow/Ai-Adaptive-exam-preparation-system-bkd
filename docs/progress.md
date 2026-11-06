@@ -45,3 +45,4 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 ### Test Results
 - Full test suite: **21 suites passed, 174 tests passed, 0 failed**.
 - Test execution time: ~115 seconds in-band on MongoMemoryServer.
+- Commit hash: `ac3bf5c`
