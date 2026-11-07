@@ -195,3 +195,31 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - ML unit tests: **7 passed, 0 failed** (`tests/ml.test.ts`).
 - Full test suite: **24 test suites passed, 195 tests passed, 0 failed, 0 skipped** (80.4s).
 
+---
+
+## Phase 2 UX Polish: Exam & Practice Session Sitting Improvements
+
+### What was done
+1. **Double-Click Prevention & State Lock**:
+   - Added immediate synchronous guard (`isSubmittingRef` and `isSubmittingLocal`) to eliminate duplicate submission calls.
+   - Disabled all navigation, options, and submission buttons while `isSubmitting` is active, with visual loader indicators.
+2. **Dynamic "Next" to "Submit" Button on Final Question**:
+   - Changed bottom navigation so that on questions $1 \dots N-1$, the primary button reads **"Next Question"**.
+   - On question $N$ (the final question), the button dynamically transitions to **"Submit Assessment"** styled in vibrant emerald with a checkmark icon (`CheckCircle2`), calling `handleSubmit()`.
+3. **Asynchronous Score Calculation ("Submit & Check Later")**:
+   - Implemented `SubmitSuccessModal` upon submission with flexible routing options:
+     - **"View Live Score & Review"** (navigates to session review)
+     - **"Check Later — Go to Dashboard"** (returns to dashboard immediately)
+     - **"View in Practice History"** (returns to history list)
+   - In `SessionReviewRoute` (`practice_.$sessionId.review.lazy.tsx`), enhanced the `PENDING_GRADING` state with:
+     - Automatic 2-second background polling via TanStack Query.
+     - Live 3-step progress checklist (Answers Logged ✅ -> Scoring & Elo Calibration ⚡ -> Performance Delta ⏳).
+     - Clear actions to return to dashboard or history without getting locked on the page.
+4. **Sitting Page UI/UX Modernization**:
+   - Added top completion progress track showing exact assessment percentage.
+   - Added keyboard shortcuts for MCQ questions (keys `1-4` and `A-D` directly select options; Arrow keys navigate).
+   - Upgraded bottom floating action dock with frosted glass backdrop, question answered counter, and flag indicator.
+
+### Commit Details
+- Frontend commit: `40f9fe7` on `feat/phase-2-complete`.
+
