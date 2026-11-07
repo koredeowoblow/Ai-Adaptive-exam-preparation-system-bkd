@@ -30,19 +30,20 @@ export async function seedDefenseDemo() {
   if (!studentRole) {
     studentRole = await Role.create({
       name: 'student',
+      slug: 'student',
       description: 'Undergraduate Engineering Student with adaptive practice access',
-      permissions: [],
+      permissionIds: [],
     });
   }
 
   // 2. Department
-  let dept = await Department.findOne({ code: 'CPE' });
+  let dept = await Department.findOne({ name: 'Computer Engineering' });
+  const adminId = new mongoose.Types.ObjectId();
   if (!dept) {
     dept = await Department.create({
       name: 'Computer Engineering',
-      code: 'CPE',
-      faculty: 'College of Engineering & Technology',
       description: 'Department of Computer Engineering, Lagos State University of Science and Technology.',
+      createdBy: adminId,
     });
   }
 
@@ -54,32 +55,29 @@ export async function seedDefenseDemo() {
       code: 'CPE 501',
       departmentId: dept._id,
       level: 500,
-      semester: 1,
-      creditUnits: 3,
       description: 'Pipelining, superscalar design, cache coherence protocols, and branch prediction architectures.',
     });
   }
 
   // 4. Topics
   const topicDefs = [
-    { title: 'Pipeline Hazards & Forwarding', order: 1 },
-    { title: 'Cache Coherence & Memory Hierarchy', order: 2 },
-    { title: 'Branch Prediction & Speculative Execution', order: 3 },
-    { title: 'Dynamic Scheduling & Tomasulo Algorithm', order: 4 },
+    { name: 'Pipeline Hazards & Forwarding', order: 1 },
+    { name: 'Cache Coherence & Memory Hierarchy', order: 2 },
+    { name: 'Branch Prediction & Speculative Execution', order: 3 },
+    { name: 'Dynamic Scheduling & Tomasulo Algorithm', order: 4 },
   ];
 
   const topics: Record<string, any> = {};
   for (const t of topicDefs) {
-    let doc = await Topic.findOne({ courseId: course._id, title: t.title });
+    let doc = await Topic.findOne({ courseId: course._id, name: t.name });
     if (!doc) {
       doc = await Topic.create({
         courseId: course._id,
-        title: t.title,
+        name: t.name,
         order: t.order,
-        description: `Comprehensive core concepts in ${t.title}`,
       });
     }
-    topics[t.title] = doc;
+    topics[t.name] = doc;
   }
 
   // 5. Question Bank (Rich pedagogical questions with balanced Elo difficulties)
@@ -246,20 +244,18 @@ export async function seedDefenseDemo() {
   const questionDocs: any[] = [];
   for (const qDef of questionDefs) {
     const topicDoc = topics[qDef.topic];
-    let qDoc = await Question.findOne({ content: qDef.content });
+    let qDoc = await Question.findOne({ questionText: qDef.content });
     if (!qDoc) {
       qDoc = await Question.create({
-        content: qDef.content,
+        type: 'MULTIPLE_CHOICE',
+        questionText: qDef.content,
         options: qDef.options,
         correctAnswer: qDef.correctAnswer,
         explanation: qDef.explanation,
-        courseId: course._id,
         topicId: topicDoc._id,
-        difficulty: qDef.eloRating > 1100 ? 'hard' : qDef.eloRating > 950 ? 'medium' : 'easy',
         eloRating: qDef.eloRating,
         avgAnswerTime: qDef.avgAnswerTime,
         nonGuessCount: qDef.nonGuessCount,
-        status: 'approved',
       });
     }
     questionDocs.push(qDoc);
@@ -330,7 +326,6 @@ export async function seedDefenseDemo() {
   }
 
   // 9. Leitner Review Deck (Box 1, Box 2, Box 3)
-  const now = new Date();
   const pastDay = new Date(Date.now() - 24 * 3600 * 1000);
   const futureTwoDays = new Date(Date.now() + 2 * 24 * 3600 * 1000);
   const futureSixDays = new Date(Date.now() + 6 * 24 * 3600 * 1000);
@@ -457,40 +452,62 @@ export async function seedDefenseDemo() {
     });
   }
 
-  // 12. Score Snapshots (Target Progress History)
+  // 12. Score Snapshot (Target Progress and Diagnostic Prediction)
   await ScoreSnapshot.deleteMany({ studentId: student._id });
-  await ScoreSnapshot.create([
-    {
-      studentId: student._id,
-      courseId: course._id,
-      estimatedScore: 66.5,
-      accuracy: 0.62,
-      confidence: 0.6,
-      questionsAttempted: 20,
-      timestamp: new Date(Date.now() - 7 * 24 * 3600 * 1000),
-      createdAt: new Date(Date.now() - 7 * 24 * 3600 * 1000),
-    },
-    {
-      studentId: student._id,
-      courseId: course._id,
-      estimatedScore: 73.0,
-      accuracy: 0.71,
-      confidence: 0.75,
-      questionsAttempted: 45,
-      timestamp: new Date(Date.now() - 3 * 24 * 3600 * 1000),
-      createdAt: new Date(Date.now() - 3 * 24 * 3600 * 1000),
-    },
-    {
-      studentId: student._id,
-      courseId: course._id,
-      estimatedScore: 78.4,
-      accuracy: 0.78,
-      confidence: 0.85,
-      questionsAttempted: 76,
-      timestamp: new Date(),
-      createdAt: new Date(),
-    },
-  ]);
+  await ScoreSnapshot.create({
+    sessionId: pastSession1._id,
+    studentId: student._id,
+    courseId: course._id,
+    predictedScore: 78.4,
+    confidenceRange: { min: 72.0, max: 84.8, margin: 6.4 },
+    gradeBand: { letter: 'A', gradePoint: 5.0, remark: 'Excellent command' },
+    status: 'VALID',
+    coverage: 0.85,
+    topicBreakdown: [
+      {
+        topicId: topics['Pipeline Hazards & Forwarding']._id,
+        topicName: 'Pipeline Hazards & Forwarding',
+        weight: 0.25,
+        studentElo: 1120,
+        predictedProbability: 0.82,
+        topicScore: 82,
+        confidence: 0.85,
+        questionsAttempted: 24,
+      },
+      {
+        topicId: topics['Cache Coherence & Memory Hierarchy']._id,
+        topicName: 'Cache Coherence & Memory Hierarchy',
+        weight: 0.25,
+        studentElo: 1040,
+        predictedProbability: 0.74,
+        topicScore: 74,
+        confidence: 0.8,
+        questionsAttempted: 18,
+      },
+      {
+        topicId: topics['Branch Prediction & Speculative Execution']._id,
+        topicName: 'Branch Prediction & Speculative Execution',
+        weight: 0.25,
+        studentElo: 930,
+        predictedProbability: 0.62,
+        topicScore: 62,
+        confidence: 0.75,
+        questionsAttempted: 14,
+      },
+      {
+        topicId: topics['Dynamic Scheduling & Tomasulo Algorithm']._id,
+        topicName: 'Dynamic Scheduling & Tomasulo Algorithm',
+        weight: 0.25,
+        studentElo: 1080,
+        predictedProbability: 0.78,
+        topicScore: 78,
+        confidence: 0.8,
+        questionsAttempted: 16,
+      },
+    ],
+    strongestTopics: ['Pipeline Hazards & Forwarding'],
+    weakestTopics: ['Branch Prediction & Speculative Execution'],
+  });
 
   logger.info('================================================================');
   logger.info('✅ LASUSTECH DEFENSE DEMO ENVIRONMENT SEEDED SUCCESSFULLY!');
