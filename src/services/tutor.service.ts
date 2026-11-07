@@ -234,7 +234,7 @@ export class TutorService {
     }
 
     return {
-      tip: `You are encountering recurring errors predominantly in ${weakTopics.join(' and ')}. Focus on fundamental principles in these areas during your next study session.`,
+      tip: `Most of your recent missed questions were in ${weakTopics.join(' and ')}. Spending 10 minutes reviewing key principles in these topics will give you a great score boost on your next drill!`,
       weakTopics,
     };
   }

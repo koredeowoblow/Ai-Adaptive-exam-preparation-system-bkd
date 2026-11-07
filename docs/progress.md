@@ -251,5 +251,33 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Frontend Build: `tsc -b && vite build` built cleanly in 54.22s with 0 errors.
 - Commits:
   - Frontend: `fecaa05` on `feat/phase-2-complete`
+  - Backend: `83c93f6` on `feat/phase-2-complete`
+
+---
+
+## Phase 2 UI/UX, Language & Contrast Polish
+
+### What was done
+1. **Human & Encouraging Copy Across the Application**:
+   - Replaced clinical, thesis-heavy jargon ("Level-pitched conceptual reasoning anchored in verified ground truth", "Psychometric evaluation engine", "Multi-topic Elo vector updates", "Cognitive Autopsy Modal", "Instant Cached", "Live AI Grounded", "Pedagogical Feedback") with natural, friendly student language:
+     - `Personal AI Tutor`: "Step-by-step guidance, intuitive analogies, and targeted practice tailored to your level".
+     - `Results Calculation`: "Your answers have been securely received. We are evaluating your responses, updating your mastery progress, and preparing your personalized review."
+     - `Tutor Feedback & Next Steps` and `Detailed Mistake Analysis`.
+     - `Why These Questions? (Engine Insights)` instead of raw debug "Decision Log".
+2. **Elevated AI Tutor Prompts & Pedagogical Tone (`groq.provider.ts`)**:
+   - Added explicit guidelines in `modePromptMap` and integrity constraints prohibiting condescending, dismissive, or robotic phrases (e.g. forbidding "That is not a valid engineering approach" or silly cake recipe analogies).
+   - Instructed the model to maintain an encouraging, supportive, and clear pedagogical tone focused on conceptual mechanics in natural English.
+3. **Contrast & Theme-Aware Color Overhaul**:
+   - Fixed harsh dark-on-dark contrast failures (`text-emerald-700`, `text-purple-700`, `text-blue-700`, `text-amber-800`, `text-amber-900`) across `practice_.$sessionId.decision-log.lazy.tsx`, `TutorExplanationPanel.tsx`, and `practice_.$sessionId.review.lazy.tsx` using responsive tokens (`text-emerald-800 dark:text-emerald-300`, `text-amber-900 dark:text-amber-200`, `text-purple-800 dark:text-purple-300`).
+   - Fixed Tailwind gradient syntax errors (`bg-linear-to-*` $\to$ `bg-gradient-to-*`) in `TargetScoreCard.tsx` and `DailyPlanCard.tsx`.
+   - Polished option badges in review: explicitly displays "Your Answer (Correct)" in green when a student selected the correct option, eliminating ambiguity.
+4. **Layout & Visual Hierarchy Improvements**:
+   - Refined spacing, card borders, and responsive grid layouts in the dashboard, question card, decision log, and session review screens.
+
+### Test Results
+- Frontend Build: `tsc -b && vite build` built in 21.57s with **0 errors**.
+- Backend Unit Tests: `tests/tutor.service.test.ts` passed 5/5 tests in 8.61s.
+- Commits:
+  - Frontend: `a97eabf` on `feat/phase-2-complete`
   - Backend: to be committed on `feat/phase-2-complete`
 

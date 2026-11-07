@@ -739,10 +739,10 @@ Write in clear, friendly, student-accessible language with clean markdown and La
     mistakePatternTip?: string;
   }> {
     const modePromptMap = {
-      standard: 'Provide a concise, encouraging explanation pitched specifically for an engineering undergraduate.',
-      simpler: 'Explain using simple everyday intuition, a concrete analogy, and plain language with minimal jargon.',
-      steps: 'Provide a clear step-by-step breakdown showing exactly how to reason from first principles to the correct answer.',
-      similar_question: 'Provide a short explanation, and generate one new similar practice question with 4 options (A-D), marking the correct answer.',
+      standard: 'Provide a clear, engaging, and supportive explanation connecting the theory directly to this problem.',
+      simpler: 'Explain the concept using clear conceptual intuition and a relatable practical example. Avoid silly or patronizing metaphors (like cake recipes); explain the core mechanics clearly in plain, natural English.',
+      steps: 'Provide a clean, numbered step-by-step derivation showing each calculation or logical deduction clearly from start to finish.',
+      similar_question: 'Provide a concise explanation, and generate one fresh, realistic practice question of matching difficulty with 4 clear options (A-D) and the correct answer indicated.',
     };
 
     const prompt = `
@@ -752,8 +752,12 @@ A student answered a question incorrectly. Explain why the stored correct answer
 CRITICAL INTEGRITY CONSTRAINTS:
 1. The stored correct answer is GROUND TRUTH: "${payload.storedCorrectAnswer}". You MUST NEVER alter, disagree with, or contradict this correct answer.
 2. Pitch the tone to a university Level ${payload.studentLevel} student.
-3. Keep sentences short and clear. No filler text or fake praise.
+3. Keep sentences short, clear, and encouraging. No filler text or fake praise.
 4. MATHEMATICAL NOTATION: All algebraic terms, variables, equations, expressions with exponents, fractions, and asymptotic notations MUST be enclosed in LaTeX dollar delimiters ($...$ for inline or $$...$$ for block equations). For example: "$9x^2 - 4$", "$O(N \\log N)$", "$x = 2$", "$\\frac{a}{b}$". NEVER output bare unformatted math like "9x^2 - 4" or "O(n log n)". Every single mathematical formula and variable in the explanation, steps, keyTakeaway, and similarQuestion MUST be formatted with LaTeX delimiters.
+5. TONE AND LANGUAGE:
+   - Use natural, friendly, respectful, and encouraging academic language.
+   - Never sound condescending, dismissive, or robotic (e.g. NEVER say "That is not a valid engineering approach", "You failed to...", or "This is like ignoring a cake recipe").
+   - Guide the student constructively so they feel confident and understand the underlying logic.
 
 QUESTION:
 ${payload.questionText}
