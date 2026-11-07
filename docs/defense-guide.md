@@ -194,3 +194,4 @@ We employ four strict guardrails:
 | **Unit & Integration Suite** | Backend Jest Suite | 188 automated tests passing across 23 suites |
 | **Frontend Production Build** | Frontend `dist/` bundle | Vite 5 + React 19 + TypeScript, 0 compilation errors |
 | **Decision Auditability** | `GET /practice-sessions/:id/decision-log` | 100% transparent audit trail for accreditation |
+

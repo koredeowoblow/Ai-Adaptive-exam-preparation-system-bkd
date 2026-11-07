@@ -37,3 +37,4 @@ export interface SerializedModel {
   trainingMetrics?: ModelMetrics;
   trainedAt: string;
 }
+

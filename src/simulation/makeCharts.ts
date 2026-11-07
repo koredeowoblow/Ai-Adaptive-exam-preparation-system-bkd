@@ -158,3 +158,4 @@ export function generateSvgBarChart(
     </svg>
   `;
 }
+

@@ -19,6 +19,7 @@ export class GroqProvider {
       Student Answer: ${studentAnswer}
 
       Provide a concise, encouraging, and clear explanation of why the correct answer is right and where the student might have gone wrong. Keep it under 3 paragraphs.
+      All algebraic terms, equations, formulas, variables, and mathematical expressions MUST be enclosed in LaTeX dollar delimiters ($...$ or $$...$$). For example, write "$9x^2 - 4$" instead of "9x^2 - 4".
     `;
 
     try {
@@ -65,6 +66,7 @@ ${studentAnswerText}
 </student_answer>
 
 Please respond with 2-3 short paragraphs at most.
+All algebraic terms, equations, formulas, variables, and mathematical expressions MUST be enclosed in LaTeX dollar delimiters ($...$ or $$...$$). For example, write "$9x^2 - 4$" instead of "9x^2 - 4".
     `;
 
     try {
@@ -751,6 +753,7 @@ CRITICAL INTEGRITY CONSTRAINTS:
 1. The stored correct answer is GROUND TRUTH: "${payload.storedCorrectAnswer}". You MUST NEVER alter, disagree with, or contradict this correct answer.
 2. Pitch the tone to a university Level ${payload.studentLevel} student.
 3. Keep sentences short and clear. No filler text or fake praise.
+4. MATHEMATICAL NOTATION: All algebraic terms, variables, equations, expressions with exponents, fractions, and asymptotic notations MUST be enclosed in LaTeX dollar delimiters ($...$ for inline or $$...$$ for block equations). For example: "$9x^2 - 4$", "$O(N \\log N)$", "$x = 2$", "$\\frac{a}{b}$". NEVER output bare unformatted math like "9x^2 - 4" or "O(n log n)". Every single mathematical formula and variable in the explanation, steps, keyTakeaway, and similarQuestion MUST be formatted with LaTeX delimiters.
 
 QUESTION:
 ${payload.questionText}

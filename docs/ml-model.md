@@ -109,3 +109,4 @@ Model Intercept (Bias b):    +0.512           Encodes base ~62.5% success prior
 1. **In-Process Execution:** The model evaluates predictions in microseconds per batch ($\sim 0.04$ ms per feature vector) directly inside the Node.js event loop without inter-process IPC or microservice latency.
 2. **Deterministic Serialization:** Model weights, feature order, and bias are persisted to `models/lr_success_predictor.json`.
 3. **Pure TypeScript:** Requires no Python virtual environment, no TensorFlow/PyTorch dependencies, and no native C++ node-gyp bindings.
+

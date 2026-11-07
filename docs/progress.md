@@ -223,3 +223,33 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 ### Commit Details
 - Frontend commit: `40f9fe7` on `feat/phase-2-complete`.
 
+---
+
+## Phase 2 Math & AI Explanation Formatting Polish
+
+### What was done
+1. **Bare Math Auto-Formatting (`FormattedMathText.tsx`)**:
+   - Implemented `autoFormatBareMath(input: string)` to parse segments outside of existing `$...$` and `$$...$$` blocks and format bare mathematical expressions into LaTeX notation:
+     - Asymptotic and complexity notation: `O(n log n)`, `O(N^2)`, `O(1)`, $\Theta(n)$, $\Omega(1)$ $\to$ `$O(n \log n)$`, `$O(1)$`.
+     - Polynomials and algebraic equations with exponents: `9x^2 - 4`, $a^2 + b^2 = c^2$, $f(x) = 3x^2 - 5x + 2$, $x = 2$, $(x - 2)(x + 2) = x^2 - 4$ $\to$ `$...$`.
+     - Bare LaTeX commands without dollar signs: `\frac{a}{b}`, `\sqrt{x}`, `\pm 4`, `\theta`, `\alpha`, `\pi` $\to$ `$...$`.
+     - Standalone exponent terms (`9x^2`, `x^2`, `2^n`) and subscripted variables (`x_1`, $a_{ij}$).
+2. **AI Tutor Layer Panel Enhancements (`TutorExplanationPanel.tsx`)**:
+   - Replaced plain text paragraph `<p>{currentTakeaway}</p>` with `<FormattedMathText text={currentTakeaway} />`.
+   - Replaced plain text `<span>{mistakeTip}</span>` with `<FormattedMathText text={mistakeTip} />`.
+   - Implemented UI rendering for `similarQuestion`:
+     - Displays question prompt with `FormattedMathText`.
+     - Displays 4 options A–D formatted with KaTeX math rendering.
+     - Includes interactive "Reveal Correct Answer & Solution" button displaying the ground truth answer and full step-by-step reasoning.
+   - Updated `tutor.api.ts` to include typed `similarQuestion` in `TutorExplanationData`.
+3. **Groq LLM Prompt Hardening (`groq.provider.ts`)**:
+   - Added strict LaTeX constraint in `generateTutorExplanation`, `generateExplanation`, and `generateMcqExplanation`:
+     `MATHEMATICAL NOTATION: All algebraic terms, variables, equations, expressions with exponents, fractions, and asymptotic notations MUST be enclosed in LaTeX dollar delimiters ($...$ for inline or $$...$$ for block equations). For example: "$9x^2 - 4$", "$O(N \log N)$", "$x = 2$", "$\frac{a}{b}$". NEVER output bare unformatted math like "9x^2 - 4" or "O(n log n)".`
+
+### Test Results
+- Full Backend Test Suite: **24 test suites passed, 195 tests passed, 0 failed** (109.5s).
+- Frontend Build: `tsc -b && vite build` built cleanly in 54.22s with 0 errors.
+- Commits:
+  - Frontend: `fecaa05` on `feat/phase-2-complete`
+  - Backend: to be committed on `feat/phase-2-complete`
+
