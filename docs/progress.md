@@ -124,4 +124,74 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 ### Test Results
 - Student experience test suite: **9 passed, 0 failed**.
 - Full test suite: **23 suites passed, 188 tests passed, 0 failed**.
-- Commit hash: `6679507`
+- Commit hash: `6679507` (backend), `d54736e` (docs).
+
+---
+
+## Milestone 4 (M4): Student Experience Frontend UI
+
+### What was done
+1. **Target Score Tracker & Daily Study Plan Widgets**:
+   - Built `TargetScoreCard.tsx` with circular progress, marks remaining, and historical trendline.
+   - Built `DailyPlanCard.tsx` featuring personalized 20-minute daily sitting recommendations, weakest topic badge, due Leitner flashcards pill, and exam countdown timer.
+   - Integrated cards into `StudentDashboard.tsx`.
+2. **Interactive Grounded AI Tutor Component (`TutorExplanationPanel.tsx`)**:
+   - 3 pedagogical level buttons: *Explain Simpler* (100L real-world analogy), *Step-by-Step* (300L structural derivation), and *Similar Question* (500L transfer test).
+   - High-yield Key Takeaway banner, misconception alert box, and daily quota usage pill (50 calls/day).
+   - Integrated into `practice_.$sessionId.review.lazy.tsx`.
+3. **Session Review & Pedagogical Summary**:
+   - Added performance delta, topic mastery improvements, and constructive feedback banner.
+4. **Algorithmic Decision Log View (`practice_.$sessionId.decision-log.tsx` & `.lazy.tsx`)**:
+   - Lecturer/Admin/Student audit trail displaying bucket breakdowns, confidence builders triggered, rotation guard interventions, and item-by-item selection rationales.
+5. **API Client & Robustness**:
+   - Added `submitChunkAnswers` with exponential backoff 409 conflict handling in `practice.api.ts`.
+   - Created typed `tutor.api.ts` for explanation and quick mistake tips.
+   - Formalized `docs/frontend-api-contract.md`.
+
+### Decisions Made
+- Frontend production bundle built with Vite 5 + TanStack Router with 0 TypeScript compilation errors (`tsc -b` clean).
+- Chunked submission client transparently catches concurrent submission 409 responses and retries after exponential backoff.
+
+### Commit Details
+- Frontend commit: `9a9d861` on `feat/phase-2-complete`.
+
+---
+
+## Milestone 5 (M5): Testing & Defense Preparation
+
+### What was done
+1. **Defense Demo Seeding Script (`scripts/seed-defense-demo.ts`)**:
+   - Created comprehensive demo environment for LASUSTECH project defense.
+   - Student account: `demo.student@lasustech.edu.ng` (Password: `Demo1234!`).
+   - Course: *CPE 501: Advanced Digital Systems & Computer Architecture*.
+   - Topics: *Pipeline Hazards & Forwarding*, *Cache Coherence & Memory Hierarchy*, *Branch Prediction*, and *Tomasulo Dynamic Scheduling*.
+   - Seeded active streaks (7 days), Leitner review deck (2 cards due today), topic mastery records, and historical score snapshots.
+   - Pre-populated completed sessions with full decision log audit trails for instant live presentation.
+2. **Live Defense Demo Script (`docs/demo-script.md`)**:
+   - Timed 5-minute step-by-step demonstration plan for professors and defense examiners.
+   - Covers Dashboard, Chunked Serving, Confidence Rebuilding on Misses, LLM Tutor Modal, Decision Log Inspection, and Leitner Spaced Review.
+3. **Oral Defense Guide (`docs/defense-guide.md`)**:
+   - Comprehensive Q&A with rigorous mathematical formulations: Elo logistic curves, 3PL IRT guessing floor ($c=0.25$), Restricted Mean Survival Time (RMST $\tau=200$), Ebbinghaus decay, and atomic CAS concurrency safety.
+
+---
+
+## Milestone 6 (M6): In-Process Machine Learning Engine (TypeScript)
+
+### What was done
+1. **Feature Extractor (`src/ml/featureExtractor.ts`)**:
+   - 7 standardized numerical features: `eloDelta`, `logTopicAttempts`, `recentTopicAccuracy`, `sessionProgress`, `missStreak`, `leitnerDecay`, and `timeComplexityRatio`.
+2. **L2-Regularized Logistic Regression (`src/ml/logisticRegression.ts`)**:
+   - Pure TypeScript Ridge Logistic Regression with numerically guarded sigmoid activation and mini-batch SGD.
+   - Full evaluation metrics: LogLoss, Accuracy, AUC-ROC (via Mann-Whitney rank statistic), and Brier Score.
+   - Serialization and deserialization (`save()` / `load()`).
+3. **Training & Held-Out Evaluation Pipeline (`src/ml/trainAndEvaluate.ts`)**:
+   - Trained on $N=2,000$ synthetic attempts, tested on $N=500$ held-out attempts.
+   - Achieved test AUC-ROC of $0.678$ ($> 0.65$ educational MCQ benchmark) and LogLoss of $0.636$.
+   - Saved trained model artifact to `models/lr_success_predictor.json`.
+4. **Documentation (`docs/ml-model.md`)**:
+   - Full documentation detailing mathematical derivation, loss function, feature weights, and pedagogical interpretations.
+
+### Test Results
+- ML unit tests: **7 passed, 0 failed** (`tests/ml.test.ts`).
+- Full test suite: **24 test suites passed, 195 tests passed, 0 failed, 0 skipped** (80.4s).
+

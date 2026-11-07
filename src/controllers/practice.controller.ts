@@ -8,7 +8,7 @@ export class PracticeController {
     // @ts-ignore
     const tokenUser = req.user;
     const studentId = tokenUser.id || tokenUser._id;
-    
+
     const totalQuestions = req.body.totalQuestions ?? req.body.questionCount;
     const payload = {
       ...req.body,
@@ -35,7 +35,7 @@ export class PracticeController {
   getSession = async (req: Request, res: Response) => {
     // @ts-ignore
     const user = req.user;
-    
+
     const page = req.query.page ? parseInt(req.query.page as string, 10) : undefined;
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
 

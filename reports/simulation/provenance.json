@@ -1,36 +1,25 @@
 {
-  "gitCommitHash": "460a6f1b5acf3c020943326d46b3d9ce7d64fa69",
+  "gitCommitHash": "d54736eb20a9e3bbb9cc1740fe6318cf713a0d03",
   "isGitDirty": true,
   "uncommittedFiles": [
-    "M .gitignore",
-    "M src/config/adaptive.config.ts",
-    "M src/jobs/exam.job.ts",
-    "M src/models/adaptiveDecisionLog.model.ts",
-    "M src/models/practice.model.ts",
-    "M src/models/scoreSnapshot.model.ts",
-    "M src/repositories/scoreSnapshot.repository.ts",
-    "M src/services/practice.service.ts",
-    "M src/services/reviewDeck.service.ts",
-    "M src/services/score.service.ts",
-    "M src/services/strategies/strategyRegistry.ts",
-    "M src/types/practice.types.ts",
-    "M src/types/score.types.ts",
-    "M tests/chunked.adaptive.integration.test.ts",
-    "M tests/practice.concurrency.real.test.ts",
-    "M tests/review-deck.test.ts",
-    "M tests/score.service.test.ts",
-    "?? reports/",
-    "?? src/simulation/",
-    "?? src/utils/clock.ts"
+    "M src/simulation/survival.ts",
+    "?? reports/simulation/charts/",
+    "?? reports/simulation/report.html",
+    "?? reports/simulation/results.csv",
+    "?? reports/simulation/summary.json",
+    "?? scripts/",
+    "?? src/simulation/forgetting.ts",
+    "?? src/simulation/fullSimulator.ts",
+    "?? src/simulation/runFullSimulation.ts",
+    "?? src/simulation/timeDistributions.ts"
   ],
-  "configChecksum": "999210093b2ccc03350d55d0a547217f95da25b4474aba371a041cc40c272b1d",
+  "configChecksum": "a83eeb09b24d80eb0173787535a8e59d671d87e2df87afac966841fc6392166f",
   "seedList": [
     42001,
     42002,
-    42003,
-    42004
+    42003
   ],
   "nodeVersion": "v25.6.1",
   "osPlatform": "win32",
-  "timestamp": "2026-11-06T21:28:43.403Z"
+  "timestamp": "2026-11-06T22:46:48.245Z"
 }

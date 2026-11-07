@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Simulation Benchmark Report - AI Adaptive Exam Preparation System</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 30px; background: #f8fafc; color: #1e293b; }
+    .container { max-width: 1100px; margin: 0 auto; background: #ffffff; padding: 32px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    h1 { font-size: 24px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; }
+    h2 { font-size: 18px; color: #1e293b; margin-top: 28px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; margin-bottom: 24px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+    th { background: #f1f5f9; font-weight: 600; color: #334155; }
+    tr:nth-child(even) { background: #f8fafc; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+    .badge-blue { background: #dbeafe; color: #1e40af; }
+    .badge-green { background: #dcfce7; color: #166534; }
+    .badge-amber { background: #fef3c7; color: #92400e; }
+    .chart-box { text-align: center; margin: 24px 0; padding: 16px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; }
+    .callout { background: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; margin: 16px 0; border-radius: 0 4px 4px 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>AI Adaptive Exam Preparation System - Simulation Benchmark</h1>
+    <div class="callout">
+      <strong>Final Year Project Defense Artifact:</strong> Synthetic simulation benchmark evaluating adaptive question selection across three distinct learning models, spaced repetition Leitner decay, and response time signals.
+    </div>
+
+    <h2>1. Executive Summary Across Core Arms (c = 0.25)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Learning Model</th>
+          <th>Arm</th>
+          <th>Target Rate</th>
+          <th>Observed Acc</th>
+          <th>Implied Acc</th>
+          <th>Mean Gain (&Delta;&theta;)</th>
+          <th>Mastery Fraction</th>
+          <th>RMST (Items)</th>
+          <th>14-Day Retention</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+            <tr>
+              <td><strong>ZONE_PROXIMAL_DEV</strong></td>
+              <td><span class="badge badge-amber">random</span></td>
+              <td>0.7</td>
+              <td>0.687</td>
+              <td>0.683</td>
+              <td><strong>+125.5</strong></td>
+              <td>16.7%</td>
+              <td>186.2</td>
+              <td>74.0%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>ZONE_PROXIMAL_DEV</strong></td>
+              <td><span class="badge badge-amber">baseline_elo</span></td>
+              <td>0.7</td>
+              <td>0.557</td>
+              <td>0.568</td>
+              <td><strong>+113.6</strong></td>
+              <td>48.5%</td>
+              <td>166.9</td>
+              <td>74.6%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>ZONE_PROXIMAL_DEV</strong></td>
+              <td><span class="badge badge-blue">advanced_adaptive</span></td>
+              <td>0.7</td>
+              <td>0.734</td>
+              <td>0.73</td>
+              <td><strong>+155.2</strong></td>
+              <td>80.0%</td>
+              <td>128.7</td>
+              <td>79.1%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>ZONE_PROXIMAL_DEV</strong></td>
+              <td><span class="badge badge-green">oracle_p_target</span></td>
+              <td>0.7</td>
+              <td>0.701</td>
+              <td>0.706</td>
+              <td><strong>+176.6</strong></td>
+              <td>40.0%</td>
+              <td>171.6</td>
+              <td>77.8%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>INDEPENDENT_DIFFICULTY</strong></td>
+              <td><span class="badge badge-amber">random</span></td>
+              <td>0.7</td>
+              <td>0.718</td>
+              <td>0.715</td>
+              <td><strong>+188</strong></td>
+              <td>13.3%</td>
+              <td>190.5</td>
+              <td>78.9%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>INDEPENDENT_DIFFICULTY</strong></td>
+              <td><span class="badge badge-amber">baseline_elo</span></td>
+              <td>0.7</td>
+              <td>0.588</td>
+              <td>0.595</td>
+              <td><strong>+172.8</strong></td>
+              <td>66.7%</td>
+              <td>163.1</td>
+              <td>77.8%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>INDEPENDENT_DIFFICULTY</strong></td>
+              <td><span class="badge badge-blue">advanced_adaptive</span></td>
+              <td>0.7</td>
+              <td>0.744</td>
+              <td>0.741</td>
+              <td><strong>+192.6</strong></td>
+              <td>73.3%</td>
+              <td>148.1</td>
+              <td>81.5%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>INDEPENDENT_DIFFICULTY</strong></td>
+              <td><span class="badge badge-green">oracle_p_target</span></td>
+              <td>0.7</td>
+              <td>0.717</td>
+              <td>0.707</td>
+              <td><strong>+182.1</strong></td>
+              <td>40.0%</td>
+              <td>180.1</td>
+              <td>77.2%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>PEAK_50_PERCENT</strong></td>
+              <td><span class="badge badge-amber">random</span></td>
+              <td>0.7</td>
+              <td>0.681</td>
+              <td>0.69</td>
+              <td><strong>+127</strong></td>
+              <td>13.3%</td>
+              <td>191.5</td>
+              <td>74.3%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>PEAK_50_PERCENT</strong></td>
+              <td><span class="badge badge-amber">baseline_elo</span></td>
+              <td>0.7</td>
+              <td>0.587</td>
+              <td>0.581</td>
+              <td><strong>+155.1</strong></td>
+              <td>56.7%</td>
+              <td>165.9</td>
+              <td>77.7%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>PEAK_50_PERCENT</strong></td>
+              <td><span class="badge badge-blue">advanced_adaptive</span></td>
+              <td>0.7</td>
+              <td>0.73</td>
+              <td>0.721</td>
+              <td><strong>+137.8</strong></td>
+              <td>60.0%</td>
+              <td>160.7</td>
+              <td>76.8%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>PEAK_50_PERCENT</strong></td>
+              <td><span class="badge badge-green">oracle_p_target</span></td>
+              <td>0.7</td>
+              <td>0.708</td>
+              <td>0.705</td>
+              <td><strong>+145.8</strong></td>
+              <td>23.3%</td>
+              <td>186.1</td>
+              <td>74.5%</td>
+            </tr>
+          
+      </tbody>
+    </table>
+
+    <h2>2. Primary Comparative Visualizations</h2>
+    <div class="chart-box">
+      
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" width="720" height="380">
+      <rect width="720" height="380" fill="#ffffff" />
+      <text x="360" y="24" font-size="14" font-weight="bold" font-family="sans-serif" text-anchor="middle" fill="#0f172a">Latent Ability Gain (Delta Theta) Across Learning Models</text>
+      
+      <line x1="60" y1="330" x2="580" y2="330" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="334" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0</text>
+    
+      <line x1="60" y1="272" x2="580" y2="272" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="276" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">60</text>
+    
+      <line x1="60" y1="214" x2="580" y2="214" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="218" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">120</text>
+    
+      <line x1="60" y1="156" x2="580" y2="156" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="160" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">180</text>
+    
+      <line x1="60" y1="98" x2="580" y2="98" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="102" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">240</text>
+    
+      <line x1="60" y1="40" x2="580" y2="40" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="44" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">300</text>
+    
+      <line x1="60" y1="330" x2="580" y2="330" stroke="#94a3b8" stroke-width="1.5" />
+      <line x1="60" y1="40" x2="60" y2="330" stroke="#94a3b8" stroke-width="1.5" />
+      
+        <rect x="86.00000000000003" y="208.68333333333334" width="28.333333333333332" height="121.31666666666666" fill="#94a3b8" rx="2" />
+        <text x="100.1666666666667" y="203.68333333333334" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">126</text>
+      
+        <rect x="116.33333333333336" y="220.18666666666667" width="28.333333333333332" height="109.81333333333333" fill="#f59e0b" rx="2" />
+        <text x="130.50000000000003" y="215.18666666666667" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">114</text>
+      
+        <rect x="146.66666666666669" y="179.97333333333333" width="28.333333333333332" height="150.02666666666667" fill="#2563eb" rx="2" />
+        <text x="160.83333333333334" y="174.97333333333333" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">155</text>
+      
+        <rect x="177.00000000000003" y="159.28666666666666" width="28.333333333333332" height="170.71333333333334" fill="#10b981" rx="2" />
+        <text x="191.16666666666669" y="154.28666666666666" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">177</text>
+      
+        <rect x="259.3333333333333" y="148.26666666666665" width="28.333333333333332" height="181.73333333333335" fill="#94a3b8" rx="2" />
+        <text x="273.5" y="143.26666666666665" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">188</text>
+      
+        <rect x="289.66666666666663" y="162.95999999999998" width="28.333333333333332" height="167.04000000000002" fill="#f59e0b" rx="2" />
+        <text x="303.8333333333333" y="157.95999999999998" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">173</text>
+      
+        <rect x="320" y="143.82" width="28.333333333333332" height="186.18" fill="#2563eb" rx="2" />
+        <text x="334.1666666666667" y="138.82" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">193</text>
+      
+        <rect x="350.3333333333333" y="153.97" width="28.333333333333332" height="176.03" fill="#10b981" rx="2" />
+        <text x="364.5" y="148.97" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">182</text>
+      
+        <rect x="432.6666666666667" y="207.23333333333335" width="28.333333333333332" height="122.76666666666665" fill="#94a3b8" rx="2" />
+        <text x="446.83333333333337" y="202.23333333333335" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">127</text>
+      
+        <rect x="463" y="180.07" width="28.333333333333332" height="149.93" fill="#f59e0b" rx="2" />
+        <text x="477.1666666666667" y="175.07" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">155</text>
+      
+        <rect x="493.33333333333337" y="196.79333333333332" width="28.333333333333332" height="133.20666666666668" fill="#2563eb" rx="2" />
+        <text x="507.50000000000006" y="191.79333333333332" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">138</text>
+      
+        <rect x="523.6666666666667" y="189.05999999999997" width="28.333333333333332" height="140.94000000000003" fill="#10b981" rx="2" />
+        <text x="537.8333333333334" y="184.05999999999997" font-size="10" font-family="sans-serif" text-anchor="middle" fill="#334155">146</text>
+      
+      <text x="146.66666666666669" y="350" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#475569">ZPD</text><text x="320" y="350" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#475569">Independent Diff</text><text x="493.33333333333337" y="350" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#475569">Peak 50%</text>
+      
+      <rect x="595" y="52" width="12" height="12" fill="#94a3b8" rx="2" />
+      <text x="615" y="62" font-size="11" font-family="sans-serif" fill="#1e293b">Random</text>
+    
+      <rect x="595" y="76" width="12" height="12" fill="#f59e0b" rx="2" />
+      <text x="615" y="86" font-size="11" font-family="sans-serif" fill="#1e293b">Baseline Elo</text>
+    
+      <rect x="595" y="100" width="12" height="12" fill="#2563eb" rx="2" />
+      <text x="615" y="110" font-size="11" font-family="sans-serif" fill="#1e293b">Advanced Adaptive</text>
+    
+      <rect x="595" y="124" width="12" height="12" fill="#10b981" rx="2" />
+      <text x="615" y="134" font-size="11" font-family="sans-serif" fill="#1e293b">Oracle Target</text>
+    
+    </svg>
+  
+    </div>
+    <div class="chart-box">
+      
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" width="720" height="400">
+      <rect width="720" height="400" fill="#ffffff" />
+      <text x="360" y="24" font-size="14" font-weight="bold" font-family="sans-serif" text-anchor="middle" fill="#0f172a">Kaplan-Meier Cumulative Mastery Curves F(t) over 200 Items</text>
+      
+      <line x1="60" y1="350" x2="580" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="354" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.00</text>
+    
+      <line x1="60" y1="288" x2="580" y2="288" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="292" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.10</text>
+    
+      <line x1="60" y1="226" x2="580" y2="226" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="230" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.20</text>
+    
+      <line x1="60" y1="164" x2="580" y2="164" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="168" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.30</text>
+    
+      <line x1="60" y1="102" x2="580" y2="102" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="106" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.40</text>
+    
+      <line x1="60" y1="40" x2="580" y2="40" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="44" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.50</text>
+    
+      
+      <line x1="60" y1="40" x2="60" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="60" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">0</text>
+    
+      <line x1="164" y1="40" x2="164" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="164" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">40</text>
+    
+      <line x1="268" y1="40" x2="268" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="268" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">80</text>
+    
+      <line x1="372" y1="40" x2="372" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="372" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">120</text>
+    
+      <line x1="476" y1="40" x2="476" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="476" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">160</text>
+    
+      <line x1="580" y1="40" x2="580" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="580" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">200</text>
+    
+      <line x1="60" y1="350" x2="580" y2="350" stroke="#94a3b8" stroke-width="1.5" />
+      <line x1="60" y1="40" x2="60" y2="350" stroke="#94a3b8" stroke-width="1.5" />
+      <text x="360" y="390" font-size="12" font-family="sans-serif" text-anchor="middle" fill="#475569">Items Answered (t)</text>
+      <text x="18" y="200" font-size="12" font-family="sans-serif" text-anchor="middle" transform="rotate(-90, 18, 200)" fill="#475569">Cumulative Fraction Mastered</text>
+      <path d="M 60 350 L 190 319 L 320 238.4 L 450 133 L 580 -146" fill="none" stroke="#2563eb" stroke-width="2.5" /><path d="M 60 350 L 190 337.6 L 320 275.6 L 450 195 L 580 49.30000000000001" fill="none" stroke="#f59e0b" stroke-width="2.5" /><path d="M 60 350 L 190 350 L 320 312.8 L 450 263.2 L 580 246.45999999999998" fill="none" stroke="#94a3b8" stroke-width="2.5" />
+      
+      <rect x="595" y="52" width="14" height="4" fill="#2563eb" />
+      <text x="615" y="56" font-size="11" font-family="sans-serif" fill="#1e293b">Advanced Adaptive</text>
+    
+      <rect x="595" y="76" width="14" height="4" fill="#f59e0b" />
+      <text x="615" y="80" font-size="11" font-family="sans-serif" fill="#1e293b">Baseline Elo</text>
+    
+      <rect x="595" y="100" width="14" height="4" fill="#94a3b8" />
+      <text x="615" y="104" font-size="11" font-family="sans-serif" fill="#1e293b">Random</text>
+    
+    </svg>
+  
+    </div>
+    <div class="chart-box">
+      
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" width="720" height="400">
+      <rect width="720" height="400" fill="#ffffff" />
+      <text x="360" y="24" font-size="14" font-weight="bold" font-family="sans-serif" text-anchor="middle" fill="#0f172a">Target Success Rate Calibration: Observed vs Implied Accuracy</text>
+      
+      <line x1="60" y1="350" x2="580" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="354" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.45</text>
+    
+      <line x1="60" y1="288" x2="580" y2="288" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="292" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.53</text>
+    
+      <line x1="60" y1="226" x2="580" y2="226" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="230" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.61</text>
+    
+      <line x1="60" y1="164.00000000000003" x2="580" y2="164.00000000000003" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="168.00000000000003" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.69</text>
+    
+      <line x1="60" y1="102" x2="580" y2="102" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="106" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.77</text>
+    
+      <line x1="60" y1="40" x2="580" y2="40" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="50" y="44" font-size="11" font-family="sans-serif" text-anchor="end" fill="#64748b">0.85</text>
+    
+      
+      <line x1="60" y1="40" x2="60" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="60" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">1</text>
+    
+      <line x1="164.00000000000006" y1="40" x2="164.00000000000006" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="164.00000000000006" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">1</text>
+    
+      <line x1="267.99999999999994" y1="40" x2="267.99999999999994" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="267.99999999999994" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">1</text>
+    
+      <line x1="372.00000000000006" y1="40" x2="372.00000000000006" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="372.00000000000006" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">1</text>
+    
+      <line x1="475.9999999999999" y1="40" x2="475.9999999999999" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="475.9999999999999" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">1</text>
+    
+      <line x1="580" y1="40" x2="580" y2="350" stroke="#e2e8f0" stroke-dasharray="3,3" />
+      <text x="580" y="370" font-size="11" font-family="sans-serif" text-anchor="middle" fill="#64748b">1</text>
+    
+      <line x1="60" y1="350" x2="580" y2="350" stroke="#94a3b8" stroke-width="1.5" />
+      <line x1="60" y1="40" x2="60" y2="350" stroke="#94a3b8" stroke-width="1.5" />
+      <text x="360" y="390" font-size="12" font-family="sans-serif" text-anchor="middle" fill="#475569">Target Success Rate</text>
+      <text x="18" y="200" font-size="12" font-family="sans-serif" text-anchor="middle" transform="rotate(-90, 18, 200)" fill="#475569">Accuracy</text>
+      <path d="M 60 142.3 L 233.33333333333326 145.40000000000003 L 406.6666666666665 129.9 L 580 145.40000000000003" fill="none" stroke="#2563eb" stroke-width="2.5" /><path d="M 60 136.875 L 233.33333333333326 142.3 L 406.6666666666665 133 L 580 143.07500000000002" fill="none" stroke="#10b981" stroke-width="2.5" /><path d="M 60 311.25 L 580 78.74999999999994" fill="none" stroke="#94a3b8" stroke-width="2.5" />
+      
+      <rect x="595" y="52" width="14" height="4" fill="#2563eb" />
+      <text x="615" y="56" font-size="11" font-family="sans-serif" fill="#1e293b">Observed Accuracy</text>
+    
+      <rect x="595" y="76" width="14" height="4" fill="#10b981" />
+      <text x="615" y="80" font-size="11" font-family="sans-serif" fill="#1e293b">Implied Accuracy</text>
+    
+      <rect x="595" y="100" width="14" height="4" fill="#94a3b8" />
+      <text x="615" y="104" font-size="11" font-family="sans-serif" fill="#1e293b">Identity (Ideal)</text>
+    
+    </svg>
+  
+    </div>
+
+    <h2>3. Target Success Rate Sweep (Zone of Proximal Development)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Target P(Success)</th>
+          <th>Observed Accuracy</th>
+          <th>Implied Accuracy</th>
+          <th>Mean Gain (&Delta;&theta;)</th>
+          <th>RMST (Items to Mastery)</th>
+          <th>14-Day Retention</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+            <tr>
+              <td><strong>50%</strong></td>
+              <td>0.718</td>
+              <td>0.725</td>
+              <td>+155.9</td>
+              <td>129.7</td>
+              <td>78.4%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>60%</strong></td>
+              <td>0.714</td>
+              <td>0.718</td>
+              <td>+154.5</td>
+              <td>127.4</td>
+              <td>78.3%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>70%</strong></td>
+              <td>0.734</td>
+              <td>0.73</td>
+              <td>+155.2</td>
+              <td>128.7</td>
+              <td>79.1%</td>
+            </tr>
+          
+            <tr>
+              <td><strong>80%</strong></td>
+              <td>0.714</td>
+              <td>0.717</td>
+              <td>+160.4</td>
+              <td>144.3</td>
+              <td>76.3%</td>
+            </tr>
+          
+      </tbody>
+    </table>
+
+    <h2>4. Ablation Analysis: Contribution of Engine Components</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Configuration</th>
+          <th>Mean Gain (&Delta;&theta;)</th>
+          <th>RMST to Mastery</th>
+          <th>14-Day Retention</th>
+          <th>Impact Description</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Full Advanced Adaptive</strong></td>
+          <td>+155.2</td>
+          <td>128.7</td>
+          <td>79.1%</td>
+          <td>Baseline reference engine</td>
+        </tr>
+        <tr>
+          <td><strong>Ablation: No Leitner Reviews</strong></td>
+          <td>+163.5</td>
+          <td>154.4</td>
+          <td>76.7%</td>
+          <td>Removes spaced review cards; tests retention decay without Leitner</td>
+        </tr>
+        <tr>
+          <td><strong>Ablation: No Miss-Streak Easing</strong></td>
+          <td>+155.6</td>
+          <td>136.2</td>
+          <td>78.9%</td>
+          <td>Disables confidence builder questions after two consecutive misses</td>
+        </tr>
+        <tr>
+          <td><strong>Ablation: No Rotation Guard</strong></td>
+          <td>+156.4</td>
+          <td>137.8</td>
+          <td>77.0%</td>
+          <td>Allows uninterrupted single-topic drilling beyond 3 items</td>
+        </tr>
+        <tr>
+          <td><strong>Ablation: No Guess Dampening</strong></td>
+          <td>+158.4</td>
+          <td>135.2</td>
+          <td>76.5%</td>
+          <td>Applies full K factor (64) to fast guesses instead of 0.2 factor</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>5. Response Time & GUESS Flag Evaluation</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Value</th>
+          <th>Interpretation</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Precision</strong></td>
+          <td>98.8%</td>
+          <td>Fraction of flagged GUESS items that were true guesses</td>
+        </tr>
+        <tr>
+          <td><strong>Recall</strong></td>
+          <td>20.0%</td>
+          <td>Fraction of true guesses successfully captured by time signals</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

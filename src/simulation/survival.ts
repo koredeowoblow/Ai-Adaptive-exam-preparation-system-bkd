@@ -157,3 +157,4 @@ export function computeBootstrapCI(
     ciUpper: Math.round(resampleMeans[highIdx] * 100) / 100,
   };
 }
+

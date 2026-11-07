@@ -28,7 +28,11 @@ let mongoServer: MongoMemoryServer;
 
 beforeAll(async () => {
   console.log('Starting MongoMemoryServer...');
-  mongoServer = await MongoMemoryServer.create();
+  mongoServer = await MongoMemoryServer.create({
+    instance: {
+      launchTimeout: 60000,
+    },
+  });
   const mongoUri = mongoServer.getUri();
   console.log(`MongoMemoryServer started at ${mongoUri}`);
   
