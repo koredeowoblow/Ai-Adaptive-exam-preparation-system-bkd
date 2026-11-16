@@ -279,5 +279,46 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Backend Unit Tests: `tests/tutor.service.test.ts` passed 5/5 tests in 8.61s.
 - Commits:
   - Frontend: `a97eabf` on `feat/phase-2-complete`
+  - Backend: `886936d` on `feat/phase-2-complete`
+
+---
+
+## Phase 2 Exam Taking Workstation, Sidebar Palette & Asynchronous Scoring Overhaul
+
+### What was done
+1. **Asynchronous Score Computation & Non-Blocking Dashboard Exit**:
+   - Students no longer have to wait on the exam submission screen while scoring and grading occur.
+   - Built `ScoreReadyNotifier` (`src/features/practice-session/components/ScoreReadyNotifier.tsx`) and integrated it into root `AppLayout`. It tracks submitted sessions in background local storage and polls `getSession()` until grading completes.
+   - When grading finishes, a rich toast notification pops up anywhere in the app with a 1-click **"View Score"** button linking directly to the review screen.
+   - Overhauled the post-submission modal to offer **"Return to Dashboard (Check Score Later)"** as the primary action.
+   - Converted the `PENDING_GRADING` screen from an inescapable full-page spinner into an informative status view with immediate "Return to Dashboard" navigation.
+2. **De-Cluttered Top Header & Dedicated Question Palette Sidebar**:
+   - Eliminated the top-heavy horizontal scroll strip of 40–50 question buttons that squished the header.
+   - Replaced it with a slim, clean single-tier header (58px) with course title, mode badge, question indicator pill (`Question X of Y • Z answered`), on-screen calculator toggle, fullscreen toggle, timer, and submit button.
+   - Moved question numbers to a dedicated **Question Palette Sidebar** on desktop (`lg` breakpoint and up):
+     - Real-time progress bar (`X / Y answered`).
+     - Distinct status legend: Answered (green), Unanswered (neutral), Flagged (amber), Current (blue/primary).
+     - 5-column square button grid with hover states and 1-click question jumping.
+     - Sticky sidebar layout with secondary "Submit Exam" button.
+   - For mobile/tablet (`< lg`), added an off-canvas slide-out sheet drawer toggled from the header's "Palette" button, giving mobile students 100% focused reading space while retaining 1-tap navigation.
+3. **Question Navigation & Submit Guards**:
+   - The "Next" button automatically changes to **"Submit Assessment"** with a green checkmark when reaching the last question.
+   - Reinforced double-click prevention with `isSubmittingRef.current` and atomic local mutation lock flags.
+4. **Simple On-Screen Calculator**:
+   - Built `SimpleCalculator` (`src/features/practice-session/components/SimpleCalculator.tsx`) supporting basic arithmetic, square root, square, reciprocal, sign toggle, $\pi$, and keyboard input.
+   - Added a header button (`<Calculator />`) for instant access during engineering and science assessments.
+5. **Eradication of "Elo" from Student-Facing UI**:
+   - Replaced all student-facing references to "Elo" with "Mastery Rating", "Mastery Level", or "Skill Level" across the dashboard, analytics, AI tutor, and practice history.
+
+### Decisions
+- Retained background polling in `ScoreReadyNotifier` at a 4-second cadence with a 24-hour expiration safeguard, ensuring minimal network overhead while guaranteeing prompt notifications.
+- Maintained responsive sidebar drawer for screen widths `< 1024px` so mobile students do not experience cluttered screens.
+
+### Test Results
+- Full Backend Test Suite: **24 test suites passed, 195 tests passed, 0 failed** (216.3s).
+- Frontend Build: `tsc -b && vite build` built in 54.72s with **0 errors**.
+- Commits:
+  - Frontend: `cc03fc9` on `feat/phase-2-complete`
   - Backend: to be committed on `feat/phase-2-complete`
+
 
