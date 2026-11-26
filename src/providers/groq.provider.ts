@@ -8,6 +8,8 @@ export class GroqProvider {
   constructor() {
     this.groq = new Groq({
       apiKey: env.GROQ_API_KEY,
+      timeout: 15000, // 15 second request timeout to prevent hanging connections
+      maxRetries: 2,
     });
   }
 

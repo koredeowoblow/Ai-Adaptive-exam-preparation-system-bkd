@@ -11,6 +11,9 @@ import { swaggerSpec } from './config/swagger';
 
 const app = express();
 
+// Security: Disable X-Powered-By header (Item 91)
+app.disable('x-powered-by');
+
 // Global Security Headers (nosniff, frameguard, HSTS, referrer-policy)
 app.use(
   helmet({
@@ -44,6 +47,11 @@ app.use(
     credentials: true,
   })
 );
+
+// Performance (Item 37 & 48): Fast, lightweight health check before heavy body parsers
+app.get('/health', (req: Request, res: Response) => {
+  sendResponse(res, 200, 'Server is healthy');
+});
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
@@ -82,11 +90,6 @@ if (process.env.TRUST_PROXY) {
 } else {
   app.set('trust proxy', 1);
 }
-
-// Health Check Route
-app.get('/health', (req: Request, res: Response) => {
-  sendResponse(res, 200, 'Server is healthy');
-});
 
 // Swagger UI
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));

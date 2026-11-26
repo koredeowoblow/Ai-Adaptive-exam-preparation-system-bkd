@@ -22,6 +22,10 @@ const startServer = async () => {
     logger.info(`Server running in ${env.NODE_ENV} mode on port ${port}`);
   });
 
+  // Performance (Item 73): Keep-alive timeout higher than load balancer idle timeout (60s) to prevent random 502s
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+
   const gracefulShutdown = async (signal: string) => {
     logger.info(`Received ${signal}. Starting graceful shutdown...`);
     server.close(async () => {
