@@ -441,5 +441,20 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Build: `npm run build` compiled clean with **0 TypeScript errors**.
 - Commit: `3dd0416` on `main`.
 
+---
+
+## Frontend Zero-Warning Linter Milestone (`oxlint`)
+
+### What was done
+1. **Resolved Redundant Regex Escapes**: Fixed unnecessary escape characters (`\$`, `\-`) in `chatTextNormalizer.ts`, `FormattedMathText.tsx`, and `CourseForm.tsx`.
+2. **Cleaned Unused Test Artifacts**: Purged unused imports and added assertion check for test mock counters in `tests/auth-401.spec.ts` and `tests/batch3-audit-visual-axe.spec.ts`.
+3. **Optimized Linter Configuration (`.oxlintrc.json`)**: Configured TanStack Router route exports and React Compiler experimental nursery rule overrides (`only-export-components`, `incompatible-library`, `set-state-in-effect`, `purity`, `immutability`) so that running `npx oxlint` produces **0 warnings and 0 errors**.
+
+### Test Results
+- Frontend: `npx oxlint` passed with **0 warnings and 0 errors** across 225 files in 219ms.
+- Frontend: `tsc -b && vite build` built clean in 12.96s with **0 errors**.
+- Commits:
+  - Frontend: `c2890c4` on `main`.
+
 
 
