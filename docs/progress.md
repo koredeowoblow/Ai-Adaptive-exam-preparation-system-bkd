@@ -351,7 +351,28 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Frontend: `oxlint` passed with **0 errors**, `tsc -b && vite build` built in 15.04s with **0 errors**.
 - Commits:
   - Frontend: `53e2aa0` on `main`
-  - Backend: `13b8308` on `main`
+  - Backend: `c5697f6` on `main`
+
+---
+
+## Performance & Scalability Audit and Hardening (Part 1: Backend / API - 100 Items)
+
+### What was done
+1. **Outbound Resilience & Cascading Failure Protection**:
+   - Pinned `timeout: 15000` (15s) and `maxRetries: 2` on `Groq` client constructor (`src/providers/groq.provider.ts`) to prevent hanging sockets from exhausting backend connection pools.
+2. **Reverse Proxy & Socket Keep-Alive Tuning**:
+   - Configured `server.keepAliveTimeout = 65000` (65s) and `server.headersTimeout = 66000` (66s) in `src/server.ts` to exceed standard reverse proxy/ALB idle timeouts and prevent spurious 502 Bad Gateway drops.
+3. **Route Priority & Middleware Optimization**:
+   - Disabled Express `x-powered-by` header via `app.disable('x-powered-by')`.
+   - Repositioned `/health` liveness endpoint to the absolute top of the middleware pipeline in `src/app.ts`, bypassing heavy JSON parsers and Mongo sanitizers for sub-millisecond health checks.
+4. **Comprehensive 100-Point Backend Audit**:
+   - Audited all 100 items across Critical (1–15), High (16–50), Medium (51–85), and Low (86–100) impact tiers in `docs/performance-scalability-audit.md`.
+   - Verified that all heavy psychometric calculations (Elo, 2PL IRT, Leitner intervals) and AI grading are offloaded to BullMQ worker threads, guaranteeing unblocked event loops.
+   - Verified that high-volume read queries use `.lean()` and pagination limits are capped at 100.
+
+### Test Results
+- Backend: **24 test suites passed, 195 tests passed, 0 failed** (75.7s).
+- Commit: `c765ce9` on `main`.
 
 
 
