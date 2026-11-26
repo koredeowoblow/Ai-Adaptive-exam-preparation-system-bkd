@@ -374,5 +374,29 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Backend: **24 test suites passed, 195 tests passed, 0 failed** (75.7s).
 - Commit: `c765ce9` on `main`.
 
+---
+
+## Performance & Scalability Audit and Hardening (Part 2: Frontend / UI - 100 Items)
+
+### What was done
+1. **KaTeX In-Memory LRU Caching & Memoization**:
+   - Added bounded LRU cache (`KATEX_RENDER_CACHE` capped at 600 entries) in `MathRenderer.tsx` to eliminate redundant regex normalizing and `katex.renderToString` calls during high-frequency question navigation and input typing.
+   - Wrapped `MathRenderer` component in `React.memo` to eliminate unnecessary re-renders when parent state updates.
+2. **TanStack Query Cache Garbage Collection & Reconnection**:
+   - Added explicit `gcTime: 10 * 60 * 1000` (10 minutes) to global `queryClient.ts` to prevent stale memory bloat while preserving instant navigation state.
+   - Configured `refetchOnReconnect: true` to seamlessly sync stale queries when internet drops and recovers.
+3. **Timer & Background Polling Optimization**:
+   - Hardened `ScoreReadyNotifier.tsx` to safely track and clean up both timeout and interval references on component unmount, preventing detached timer memory leaks.
+   - Added adaptive poll shutdown: stops active background polling once all pending exams resolve, saving client CPU and battery.
+4. **Isolated Workstation Calculator State**:
+   - Wrapped `SimpleCalculator` in `React.memo` so arithmetic typing, keyboard listeners, and button toggles never trigger re-renders in the underlying exam question view or timer.
+5. **Comprehensive 100-Point Frontend Audit**:
+   - Audited all 100 items across Critical (1–15), High (16–50), Medium (51–85), and Low (86–100) impact tiers in `docs/frontend-performance-audit.md`.
+
+### Test Results
+- Frontend: `oxlint` passed with **0 errors**, `tsc -b && vite build` built in 13.91s with **0 errors**.
+- Commits:
+  - Frontend: `8bbedca` on `main`.
+
 
 
