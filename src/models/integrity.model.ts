@@ -65,5 +65,6 @@ const IntegrityLogSchema = new Schema<IIntegrityLog>(
 
 // Compound index for efficient per-session and per-student queries
 IntegrityLogSchema.index({ sessionId: 1, studentId: 1 });
+IntegrityLogSchema.index({ sessionId: 1, timestamp: -1 });
 
 export const IntegrityLog = model<IIntegrityLog>('IntegrityLog', IntegrityLogSchema);

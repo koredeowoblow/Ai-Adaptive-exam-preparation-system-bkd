@@ -53,5 +53,8 @@ const MasteryRecordSchema = new Schema<IMasteryRecordDocument>(
 
 // Critical compound index
 MasteryRecordSchema.index({ studentId: 1, courseId: 1, topicId: 1 }, { unique: true });
+MasteryRecordSchema.index({ courseId: 1 });
+MasteryRecordSchema.index({ topicId: 1 });
+MasteryRecordSchema.index({ studentId: 1, eloRating: 1 });
 
 export const MasteryRecord = model<IMasteryRecordDocument>('MasteryRecord', MasteryRecordSchema);

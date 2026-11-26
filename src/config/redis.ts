@@ -10,6 +10,7 @@ export const redisClient: Redis = isMockRedis
   ? new Redis(env.REDIS_URL, {
       lazyConnect: true,
       enableOfflineQueue: false,
+      connectTimeout: 5000,
       maxRetriesPerRequest: 3,
       retryStrategy: (times: number) => Math.min(times * 100, 3000),
     })
@@ -19,6 +20,7 @@ export const redisClient: Redis = isMockRedis
       password: env.REDIS_PASSWORD,
       lazyConnect: true,
       enableOfflineQueue: false,
+      connectTimeout: 5000,
       maxRetriesPerRequest: 3,
       retryStrategy: (times: number) => Math.min(times * 100, 3000),
     });

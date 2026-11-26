@@ -397,6 +397,26 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Frontend: `oxlint` passed with **0 errors**, `tsc -b && vite build` built in 13.91s with **0 errors**.
 - Commits:
   - Frontend: `8bbedca` on `main`.
+  - Backend: `fe09f6a` on `main`.
+
+---
+
+## Performance & Scalability Audit and Hardening (Part 3: Database & Caching - 100 Items)
+
+### What was done
+1. **Compound Index Optimization & COLLSCAN Elimination**:
+   - Added compound and single indexes on `MasteryRecordSchema` (`courseId: 1`, `topicId: 1`, `{ studentId: 1, eloRating: 1 }`), converting high-volume analytics queries from full collection scans ($O(N)$) into indexed B-tree lookups ($O(\log N)$).
+   - Added `{ sessionId: 1, timestamp: -1 }` index on `IntegrityLog` to eliminate in-memory sorting overhead when rendering exam anti-cheat timelines.
+2. **MongoDB Connection Pool & Socket Hardening**:
+   - Configured `maxPoolSize: 50` and `minPoolSize: 5` in `src/config/db.ts` to maintain pre-warmed sockets and prevent connection starvation during peak exam surges.
+   - Configured `serverSelectionTimeoutMS: 5000` (5s) and `socketTimeoutMS: 45000` (45s) to fail fast on unreachable clusters and prune hung idle sockets.
+3. **Redis Resilience & Timeout Configuration**:
+   - Added `connectTimeout: 5000` (5s) to `src/config/redis.ts` alongside existing `lazyConnect: true`, `enableOfflineQueue: false`, and exponential backoff (`Math.min(times * 100, 3000)`).
+4. **Comprehensive 100-Point Database & Caching Audit**:
+   - Audited all 100 items across Critical (1–15), High (16–50), Medium (51–85), and Low (86–100) impact tiers in `docs/database-caching-audit.md`.
+
+### Test Results
+- Backend: **24 test suites passed, 195 tests passed, 0 failed** (78.2s).
 
 
 

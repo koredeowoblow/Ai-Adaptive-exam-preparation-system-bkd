@@ -12,9 +12,14 @@ if (process.env.CUSTOM_DNS) {
 dotenv.config();
 
 export const connectDatabase = async () => {
-  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/e2e_chat';
+  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/adaptive_prep';
   try {
-    await mongoose.connect(uri);
+    await mongoose.connect(uri, {
+      maxPoolSize: parseInt(process.env.MONGODB_MAX_POOL_SIZE || '50', 10),
+      minPoolSize: parseInt(process.env.MONGODB_MIN_POOL_SIZE || '5', 10),
+      serverSelectionTimeoutMS: 5000,
+      socketTimeoutMS: 45000,
+    });
     console.log('MongoDB connected successfully.');
   } catch (error) {
     console.error('Unable to connect to the database:', error);
