@@ -45,6 +45,7 @@ app.use(
       return callback(new Error('CORS policy: Not allowed by CORS origin validation'));
     },
     credentials: true,
+    maxAge: 86400, // Cache preflight OPTIONS responses for 24h to avoid duplicate network handshakes
   })
 );
 

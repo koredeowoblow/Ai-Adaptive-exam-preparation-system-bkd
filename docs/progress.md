@@ -417,6 +417,28 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 
 ### Test Results
 - Backend: **24 test suites passed, 195 tests passed, 0 failed** (78.2s).
+- Commit: `bcace1f` on `main`.
+
+---
+
+## Performance & Scalability Audit and Hardening (Part 4: Infrastructure & Network - 100 Items)
+
+### What was done
+1. **CORS Preflight Caching**:
+   - Added `maxAge: 86400` (24h) to CORS middleware configuration in `src/app.ts` to cache browser `OPTIONS` preflight responses and eliminate redundant network handshakes before stateful API calls.
+2. **Reverse Proxy & Socket Synchronization**:
+   - Tuned `keepAliveTimeout = 65000` (65s) and `headersTimeout = 66000` (66s) in `src/server.ts` to exceed reverse proxy / ALB idle timeouts and prevent spurious 502 Bad Gateway drops.
+   - Configured `trust proxy: 1` in `src/app.ts` to accurately resolve client IP addresses through reverse proxy hops for rate limiting.
+3. **Graceful Connection Draining**:
+   - Implemented multi-service shutdown handlers for `SIGTERM` and `SIGINT` in `src/server.ts` that terminate HTTP listeners, close BullMQ workers, and cleanly drain MongoDB and Redis pools with an unref'd 10s watchdog.
+4. **Resilient DNS & Network Layer**:
+   - Hardened multi-resolver DNS failover in `src/server.ts` and `src/config/db.ts` (`8.8.8.8`, `1.1.1.1`) to prevent ISP-level SRV record drops.
+5. **Comprehensive 100-Point Infrastructure & Network Audit**:
+   - Audited all 100 items across Critical (1–15), High (16–50), Medium (51–85), and Low (86–100) impact tiers in `docs/infrastructure-network-audit.md`.
+
+### Test Results
+- Backend: **24 test suites passed, 195 tests passed, 0 failed** (80.1s).
+- Build: `npm run build` compiled clean with **0 TypeScript errors**.
 
 
 
