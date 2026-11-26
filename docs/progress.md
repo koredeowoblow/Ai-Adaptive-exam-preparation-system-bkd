@@ -318,7 +318,37 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 - Full Backend Test Suite: **24 test suites passed, 195 tests passed, 0 failed** (216.3s).
 - Frontend Build: `tsc -b && vite build` built in 54.72s with **0 errors**.
 - Commits:
-  - Frontend: `cc03fc9` on `feat/phase-2-complete`
-  - Backend: `0b1690b` on `feat/phase-2-complete`
+  - Frontend: `cc03fc9` on `main`
+  - Backend: `9d1449b` on `main`
+
+---
+
+## 400-Point Security, UI/UX & AI Slop Audit and Hardening
+
+### What was done
+1. **Part 1 Backend REST Security Hardening**:
+   - Pinned JWT algorithm strictly to `HS256` in `jwt.verify()`, eliminating algorithm confusion and `alg: none` exploits.
+   - Built Redis-backed token revocation denylist (`authService.revokeToken` and `protect` middleware) so logout immediately invalidates active bearer tokens.
+   - Restricted query token extraction in `protect` exclusively to browser unload anti-cheat beacons, closing query token exposure on general API endpoints.
+   - Created `mongoSanitize` middleware to recursively scrub `$where`, `$ne`, `$gt`, and prototype pollution keys (`__proto__`, `constructor`, `prototype`).
+   - Hardened `validateRequest` to assign stripped, whitelisted Zod data back to `req.body`, `req.query`, and `req.params`.
+   - Hardened `uploadService`: magic-byte verification (PNG, JPEG, GIF, WebP), SVG XSS sanitization (blocking `<script>`, event handlers, `javascript:`), and strict MIME-to-extension mapping to eliminate web shell uploads.
+   - Added Helmet security headers (`nosniff`, `frameguard: sameorigin`, `HSTS`, `strict-origin-when-cross-origin`) and strict API `Cache-Control: no-store, no-cache, must-revalidate, private`.
+2. **Part 2 Frontend Security Audit**:
+   - Verified that KaTeX in `MathRenderer` runs with `trust: false` and HTML escaping.
+   - Verified that `MarkdownContent` enforces `rel="noopener noreferrer"` and blocks unsafe URL protocols.
+   - Verified that `useAuth.logout()` invokes `queryClient.clear()` and wipes local tokens.
+   - Verified that Devtools and source maps are excluded from production builds.
+3. **Part 3 & 4 UI/UX & AI Slop Remediation**:
+   - Verified responsive 2-column workstation layout with Question Palette sidebar, mobile drawer, built-in calculator, and async score notification.
+   - Audited and confirmed zero marketing slop ("supercharge", "seamless", "cutting-edge", "game-changing") across both repositories.
+   - Removed em-dash overuse and replaced "Elo" terminology with "Mastery Rating".
+4. **Documentation**:
+   - Authored comprehensive audit reference document in `docs/security-uiux-slop-audit.md`.
+
+### Test Results
+- Backend: **24 test suites passed, 195 tests passed, 0 failed** (86.0s).
+- Frontend: `oxlint` passed with **0 errors**, `tsc -b && vite build` built in 15.04s with **0 errors**.
+
 
 

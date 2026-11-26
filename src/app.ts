@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import path from 'path';
 import { errorHandler } from './middlewares/errorHandler';
+import { mongoSanitize } from './middlewares/mongoSanitize';
 import { sendResponse } from './utils/sendResponse';
 import { v1Routes } from './routes/v1';
 import swaggerUi from 'swagger-ui-express';
@@ -10,8 +11,16 @@ import { swaggerSpec } from './config/swagger';
 
 const app = express();
 
-// Global Middlewares
-app.use(helmet({ crossOriginResourcePolicy: false }));
+// Global Security Headers (nosniff, frameguard, HSTS, referrer-policy)
+app.use(
+  helmet({
+    crossOriginResourcePolicy: false,
+    xContentTypeOptions: true,
+    frameguard: { action: 'sameorigin' },
+    hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  })
+);
 
 const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim())
@@ -47,6 +56,17 @@ app.use((req, _res, next) => {
       // ignore
     }
   }
+  next();
+});
+
+// Sanitize against NoSQL injection ($ne, $where) and prototype pollution
+app.use(mongoSanitize);
+
+// Prevent proxy and browser caching of authenticated API data
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   next();
 });
 

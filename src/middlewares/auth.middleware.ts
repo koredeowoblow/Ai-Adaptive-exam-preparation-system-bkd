@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/AppError';
 import { env } from '../config/env';
 import { authenticatedLimiter } from './rateLimiter';
+import { redisClient } from '../config/redis';
 
 // Extend Express Request object to include user
 declare global {
@@ -15,7 +16,7 @@ declare global {
 
 export const protect = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    let token;
+    let token: string | undefined;
 
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
       token = req.headers.authorization.split(' ')[1];
@@ -30,7 +31,8 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
       if (cookies.token) {
         token = cookies.token;
       }
-    } else if (req.query && typeof req.query.token === 'string') {
+    } else if (req.query && typeof req.query.token === 'string' && req.path.includes('anticheat-event')) {
+      // Strictly restrict query parameter tokens to browser unload anti-cheat beacons
       token = req.query.token;
     }
 
@@ -39,8 +41,19 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
     }
 
     try {
-      const decoded = jwt.verify(token, env.JWT_SECRET) as any;
+      // Pin algorithm to HS256 to prevent algorithm confusion attacks and unsigned 'none' alg
+      const decoded = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] }) as any;
       
+      // Check token revocation blacklist in Redis
+      try {
+        const isRevoked = await redisClient.get(`bl:${token}`);
+        if (isRevoked) {
+          return next(new AppError('Token has been revoked', 401));
+        }
+      } catch {
+        // If Redis is momentarily unavailable, proceed with validated JWT
+      }
+
       // Trust the JWT payload strictly for authentication identity
       req.user = {
         id: decoded.id,

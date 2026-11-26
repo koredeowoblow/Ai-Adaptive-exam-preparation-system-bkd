@@ -5,6 +5,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { deriveNextExamDate } from '../utils/dateValidation';
+import { redisClient } from '../config/redis';
 
 export class AuthService {
   async registerStudent(data: any) {
@@ -80,9 +81,22 @@ export class AuthService {
       type: role === 'admin' || role === 'superAdmin' ? 'admin' : 'student',
       role 
     }, env.JWT_SECRET, {
+      algorithm: 'HS256',
       expiresIn: '7d',
     });
     return { accessToken };
+  }
+
+  async revokeToken(token: string) {
+    try {
+      const decoded = jwt.decode(token) as any;
+      const ttl = decoded?.exp
+        ? Math.max(1, decoded.exp - Math.floor(Date.now() / 1000))
+        : 7 * 24 * 60 * 60;
+      await redisClient.setex(`bl:${token}`, ttl, '1');
+    } catch {
+      // ignore
+    }
   }
 
   async getMe(userId: string) {

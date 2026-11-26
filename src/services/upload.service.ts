@@ -11,6 +11,55 @@ export interface UploadResult {
   provider: 'cloudinary' | 'local';
 }
 
+const MIME_EXT_MAP: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/svg+xml': '.svg',
+};
+
+function validateImageContent(buffer: Buffer, mimetype: string): void {
+  if (mimetype === 'image/svg+xml') {
+    const text = buffer.toString('utf8');
+    if (
+      /<script\b/i.test(text) ||
+      /\bon\w+\s*=/i.test(text) ||
+      /javascript:/i.test(text) ||
+      /<foreignObject\b/i.test(text)
+    ) {
+      throw new Error('SVG contains forbidden executable elements or event handlers');
+    }
+    return;
+  }
+
+  if (buffer.length < 4) {
+    throw new Error('Invalid image file: buffer too small');
+  }
+
+  const isPng = buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isGif = buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46;
+  const isWebp =
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+    buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50;
+
+  if (mimetype === 'image/png' && !isPng) {
+    throw new Error('Mismatched file content: expected PNG binary signature');
+  }
+  if ((mimetype === 'image/jpeg' || mimetype === 'image/jpg') && !isJpeg) {
+    throw new Error('Mismatched file content: expected JPEG binary signature');
+  }
+  if (mimetype === 'image/gif' && !isGif) {
+    throw new Error('Mismatched file content: expected GIF binary signature');
+  }
+  if (mimetype === 'image/webp' && !isWebp) {
+    throw new Error('Mismatched file content: expected WebP binary signature');
+  }
+}
+
 class UploadService {
   private isCloudinaryConfigured = false;
 
@@ -42,6 +91,9 @@ class UploadService {
     if (!file || !file.buffer) {
       throw new Error('No image file buffer provided for upload');
     }
+
+    // Validate magic bytes and prevent SVG XSS
+    validateImageContent(file.buffer, file.mimetype);
 
     // 1. If Cloudinary is configured, stream buffer directly to Cloudinary CDN
     if (this.isCloudinaryConfigured) {
@@ -76,7 +128,8 @@ class UploadService {
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
 
-    const ext = path.extname(file.originalname) || '.png';
+    // Derive safe extension strictly from validated MIME type (prevents web shells like .php/.html)
+    const ext = MIME_EXT_MAP[file.mimetype] || '.png';
     const uniqueName = `diagram-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
     const filePath = path.join(uploadsDir, uniqueName);
 
