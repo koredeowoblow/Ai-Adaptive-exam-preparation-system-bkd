@@ -349,6 +349,9 @@ AI-based adaptive exam preparation system (LASUSTECH B.Eng. Computer Engineering
 ### Test Results
 - Backend: **24 test suites passed, 195 tests passed, 0 failed** (86.0s).
 - Frontend: `oxlint` passed with **0 errors**, `tsc -b && vite build` built in 15.04s with **0 errors**.
+- Commits:
+  - Frontend: `53e2aa0` on `main`
+  - Backend: `13b8308` on `main`
 
 
 
