@@ -1,4 +1,5 @@
 import { SeedDiagrams } from "./seed-diagrams";
+import { expandedDepartments } from "./expanded-departments";
 
 export interface SeedSubPart {
   id: string;
@@ -27,6 +28,7 @@ export interface SeedQuestion {
   subParts?: SeedSubPart[];
   modelAnswer?: string;
   rubric?: { point: string; weight: number }[];
+  eloRating?: number;
 }
 
 export interface SeedCourse {
@@ -915,5 +917,6 @@ export const lasustechSeedData: SeedDepartment[] = [
         ]
       }
     ]
-  }
+  },
+  ...expandedDepartments
 ];

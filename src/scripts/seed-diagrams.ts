@@ -401,6 +401,126 @@ const DFA_AUTOMATON_SVG = `
 </svg>
 `;
 
+// 7. Chemical Process Flowsheet (Continuous Stirred Tank Reactor & Distillation Column)
+const CHEMICAL_PROCESS_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 7.1: CHEMICAL UNIT OPERATION PROCESS FLOW DIAGRAM (PFD)</text>
+  <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <!-- CSTR Reactor Vessel -->
+  <rect x="80" y="100" width="120" height="160" rx="16" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <text x="140" y="185" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">CSTR Reactor</text>
+  <!-- Stirrer Impeller -->
+  <line x1="140" y1="80" x2="140" y2="200" stroke="#f43f5e" stroke-width="3"/>
+  <line x1="110" y1="200" x2="170" y2="200" stroke="#f43f5e" stroke-width="3"/>
+  <!-- Distillation Column -->
+  <rect x="360" y="70" width="100" height="220" rx="20" fill="#1e293b" stroke="#a78bfa" stroke-width="2"/>
+  <text x="410" y="180" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">Distillation</text>
+  <line x1="200" y1="180" x2="360" y2="180" stroke="#38bdf8" stroke-width="3"/>
+  <!-- Top Overhead Distillate -->
+  <line x1="410" y1="70" x2="410" y2="50" stroke="#34d399" stroke-width="2.5"/>
+  <line x1="410" y1="50" x2="580" y2="50" stroke="#34d399" stroke-width="2.5"/>
+  <text x="590" y="55" fill="#34d399" font-size="12" font-weight="bold">Distillate (D)</text>
+  <!-- Bottoms Stream -->
+  <line x1="410" y1="290" x2="410" y2="310" stroke="#fbbf24" stroke-width="2.5"/>
+  <line x1="410" y1="310" x2="580" y2="310" stroke="#fbbf24" stroke-width="2.5"/>
+  <text x="590" y="315" fill="#fbbf24" font-size="12" font-weight="bold">Bottoms (B)</text>
+</svg>
+`;
+
+// 8. Electrical & Electronics Analog Schematic (Op-Amp Active Filter)
+const CIRCUIT_SCHEMATIC_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 8.1: OPERATIONAL AMPLIFIER ACTIVE FILTER SCHEMATIC</text>
+  <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <!-- Op-Amp Triangle -->
+  <polygon points="340,110 340,250 460,180" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5"/>
+  <text x="360" y="150" fill="#f8fafc" font-size="18" font-weight="bold">-</text>
+  <text x="360" y="220" fill="#f8fafc" font-size="18" font-weight="bold">+</text>
+  <!-- Feedback Resistor -->
+  <rect x="360" y="80" width="60" height="20" fill="#334155" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="390" y="95" fill="#fbbf24" font-size="11" font-weight="bold" text-anchor="middle">Rf</text>
+  <!-- Lines -->
+  <line x1="200" y1="145" x2="340" y2="145" stroke="#38bdf8" stroke-width="2"/>
+  <line x1="460" y1="180" x2="580" y2="180" stroke="#f43f5e" stroke-width="2.5"/>
+  <circle cx="580" cy="180" r="4" fill="#f43f5e"/>
+  <text x="590" y="185" fill="#f43f5e" font-size="14" font-weight="bold">Vout</text>
+</svg>
+`;
+
+// 9. Economics & Market Equilibrium Supply-Demand Curves
+const SUPPLY_DEMAND_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 9.1: MICROECONOMIC EQUILIBRIUM & DEADWEIGHT LOSS</text>
+  <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <!-- Axes -->
+  <line x1="120" y1="80" x2="120" y2="280" stroke="#f8fafc" stroke-width="2.5"/>
+  <line x1="120" y1="280" x2="600" y2="280" stroke="#f8fafc" stroke-width="2.5"/>
+  <text x="100" y="85" fill="#f8fafc" font-size="14" font-weight="bold">Price (P)</text>
+  <text x="600" y="305" fill="#f8fafc" font-size="14" font-weight="bold">Quantity (Q)</text>
+  <!-- Demand Curve (Downsloping) -->
+  <line x1="160" y1="100" x2="540" y2="260" stroke="#f43f5e" stroke-width="3"/>
+  <text x="550" y="265" fill="#f43f5e" font-size="14" font-weight="bold">Demand (D)</text>
+  <!-- Supply Curve (Upsloping) -->
+  <line x1="160" y1="260" x2="540" y2="100" stroke="#38bdf8" stroke-width="3"/>
+  <text x="550" y="105" fill="#38bdf8" font-size="14" font-weight="bold">Supply (S)</text>
+  <!-- Equilibrium Point -->
+  <circle cx="350" cy="180" r="6" fill="#fbbf24"/>
+  <text x="350" y="165" fill="#fbbf24" font-size="13" font-weight="bold" text-anchor="middle">Equilibrium (P*, Q*)</text>
+</svg>
+`;
+
+// 10. Architectural Floor Plan & Structural Grid
+const FLOOR_PLAN_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 10.1: ARCHITECTURAL SPATIAL PLAN & REINFORCED GRID</text>
+  <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <!-- External Foundation Boundary -->
+  <rect x="140" y="80" width="460" height="220" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/>
+  <!-- Room Partitions -->
+  <line x1="370" y1="80" x2="370" y2="300" stroke="#a78bfa" stroke-width="2.5"/>
+  <line x1="140" y1="190" x2="370" y2="190" stroke="#a78bfa" stroke-width="2.5"/>
+  <text x="255" y="140" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">Zone A: Studio</text>
+  <text x="255" y="250" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">Zone B: Lab</text>
+  <text x="485" y="195" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">Zone C: Lecture Hall</text>
+</svg>
+`;
+
+// 11. Biological & Botanical Plant Cell Morphology
+const BOTANICAL_CELL_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 11.1: AGRONOMIC PLANT CELL ULTRASTRUCTURE</text>
+  <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <!-- Cell Wall -->
+  <rect x="120" y="75" width="500" height="235" rx="30" fill="#1e293b" stroke="#10b981" stroke-width="4"/>
+  <!-- Large Central Vacuole -->
+  <ellipse cx="400" cy="190" rx="140" ry="80" fill="#065f46" stroke="#34d399" stroke-width="2"/>
+  <text x="400" y="195" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">Central Vacuole</text>
+  <!-- Nucleus -->
+  <circle cx="210" cy="150" r="35" fill="#312e81" stroke="#818cf8" stroke-width="2"/>
+  <text x="210" y="155" fill="#f8fafc" font-size="12" font-weight="bold" text-anchor="middle">Nucleus</text>
+  <!-- Chloroplasts -->
+  <ellipse cx="220" cy="240" rx="25" ry="15" fill="#047857" stroke="#6ee7b7" stroke-width="1.5"/>
+  <text x="220" y="244" fill="#f8fafc" font-size="9" font-weight="bold" text-anchor="middle">Chloroplast</text>
+</svg>
+`;
+
+// 12. Statistical Gaussian Normal Distribution & Hypothesis Testing
+const STATISTICAL_NORMAL_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 12.1: GAUSSIAN PROBABILITY DENSITY & CRITICAL ALPHA REGIONS</text>
+  <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <!-- Horizontal Axis -->
+  <line x1="80" y1="280" x2="660" y2="280" stroke="#f8fafc" stroke-width="2"/>
+  <!-- Bell Curve Path -->
+  <path d="M 80,280 C 220,280 280,80 370,80 C 460,80 520,280 660,280" fill="none" stroke="#38bdf8" stroke-width="3"/>
+  <!-- Mean Line -->
+  <line x1="370" y1="80" x2="370" y2="280" stroke="#fbbf24" stroke-width="2" stroke-dasharray="4 4"/>
+  <text x="370" y="305" fill="#fbbf24" font-size="14" font-weight="bold" text-anchor="middle">Mean (μ = 0)</text>
+  <text x="500" y="305" fill="#f43f5e" font-size="12" font-weight="bold">+2σ (Critical z)</text>
+  <text x="240" y="305" fill="#f43f5e" font-size="12" font-weight="bold">-2σ (Critical z)</text>
+</svg>
+`;
+
 export const SeedDiagrams = {
   fullAdderCircuit: toSvgDataUri(FULL_ADDER_SVG),
   timingWaveform: toSvgDataUri(TIMING_WAVEFORM_SVG),
@@ -408,4 +528,10 @@ export const SeedDiagrams = {
   cpuPipeline: toSvgDataUri(CPU_PIPELINE_SVG),
   avlRotation: toSvgDataUri(AVL_ROTATION_SVG),
   dfaAutomaton: toSvgDataUri(DFA_AUTOMATON_SVG),
+  chemicalProcessFlow: toSvgDataUri(CHEMICAL_PROCESS_SVG),
+  circuitSchematic: toSvgDataUri(CIRCUIT_SCHEMATIC_SVG),
+  economicSupplyDemand: toSvgDataUri(SUPPLY_DEMAND_SVG),
+  architecturalFloorPlan: toSvgDataUri(FLOOR_PLAN_SVG),
+  botanicalPlantCell: toSvgDataUri(BOTANICAL_CELL_SVG),
+  statisticalNormalDist: toSvgDataUri(STATISTICAL_NORMAL_SVG),
 };

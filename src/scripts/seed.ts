@@ -17,11 +17,14 @@ import { integrityController } from "../controllers/integrity.controller";
 import { Achievement } from "../models/achievement.model";
 import { Role } from "../models/role.model";
 import { Student } from "../models/student.model";
+import { Topic } from "../models/topic.model";
+import { Question } from "../models/question.model";
 import { Request, Response } from "express";
 import { cacheService } from "../utils/cache";
 import { redisClient } from "../config/redis";
-import { lasustechSeedData } from "./lasustech-data";
-import { getExpandedQuestionsForCourse } from "./seed-expansions";
+import { completeLasustechCatalog } from "./lasustech-full-catalog";
+import { getCourseTopics } from "./curriculum-topics";
+import { generateCourseQuestions } from "./course-question-generator";
 import { SeedDiagrams } from "./seed-diagrams";
 
 // Mock Express Request and Response
@@ -191,7 +194,7 @@ export async function seed() {
     // 5. Authentic LASUSTECH Departments, Courses by Level, Topics, and Questions
     logger.info("--- SEEDING AUTHENTIC LASUSTECH DEPARTMENTS & LEVEL COURSES ---");
 
-    const seedData = lasustechSeedData;
+    const seedData = completeLasustechCatalog;
     const createdDepartments: any = {};
     const createdCourses: any = {};
 
@@ -206,6 +209,9 @@ export async function seed() {
       logger.info(`Created Department: ${dept.name} (${dData.faculty})`);
 
       for (const cData of dData.courses) {
+        // Resolve 5 authentic curriculum topics for this course
+        const courseTopics = getCourseTopics(cData.code, cData.title);
+
         const cRes = new MockRes();
         await courseController.create(
           mockReq(adminActor, {
@@ -214,7 +220,7 @@ export async function seed() {
             departmentId: dept._id,
             description: `${cData.title} curriculum for ${cData.level} Level students at LASUSTECH`,
             level: cData.level,
-            topics: cData.qs.map((q: any) => q.q.split(' ').slice(0, 3).join(' ')),
+            topics: courseTopics,
             createdBy: adminActor.id,
           }) as Request,
           cRes as unknown as Response,
@@ -226,284 +232,77 @@ export async function seed() {
         createdCourses[dept.name].push(course);
         logger.info(`  [${cData.level}L] Created Course: ${course.code} - ${course.title}`);
 
-        // Create Topic
-        const topicRes = new MockRes();
-        await topicController.create(
-          mockReq(adminActor, {
-            name: `Fundamentals of ${course.title}`,
+        // Create 5 curriculum topics in MongoDB for this course
+        const createdTopics: any[] = [];
+        for (let tIdx = 0; tIdx < courseTopics.length; tIdx++) {
+          const topicDoc = await Topic.create({
+            name: courseTopics[tIdx],
             courseId: course._id,
-            order: 1,
-            createdBy: adminActor.id,
-          }) as Request,
-          topicRes as unknown as Response,
-        );
-        const topic = topicRes.responseData?.data;
+            order: tIdx + 1,
+          });
+          createdTopics.push(topicDoc);
+        }
 
-        // Seed unique Questions using dedicated CS banks and expanded course pools
-        const questionsToSeed = getExpandedQuestionsForCourse(cData);
+        // Generate 300 questions organized across the 5 curriculum topics (60 per topic)
+        const questionsByTopic = generateCourseQuestions(cData, courseTopics);
+        const courseQuestionsToInsert: any[] = [];
 
-        logger.info(`Seeding ${questionsToSeed.length} unique questions for ${course.title}...`);
-        for (let i = 0; i < questionsToSeed.length; i++) {
-          const qTemplate = questionsToSeed[i];
-          const isExplicitTheory = qTemplate.type === "THEORY" || qTemplate.hasSubParts;
-          const isTheory = isExplicitTheory || !qTemplate.a || i % 4 === 3; // Theory template or 1 out of 4
-          const qRes = new MockRes();
-          const questionData: any = {
-            topicId: topic._id,
-            questionText: qTemplate.q,
-            explanation: qTemplate.exp,
-            explanationSource: "manual",
-            eloRating: 1000 + Math.floor(Math.random() * 800), // Random elo 1000-1800
-            createdBy: adminActor.id,
-            diagramUrl: qTemplate.diagramUrl,
-            diagramCaption: qTemplate.diagramCaption,
-          };
+        for (let tIdx = 0; tIdx < createdTopics.length; tIdx++) {
+          const topic = createdTopics[tIdx];
+          const topicQuestions = questionsByTopic[tIdx] || [];
 
-          if (isTheory) {
-            questionData.type = "THEORY";
-            if (qTemplate.hasSubParts && qTemplate.subParts && qTemplate.subParts.length > 0) {
-              questionData.hasSubParts = true;
-              questionData.subParts = qTemplate.subParts;
-              questionData.diagramUrl = qTemplate.diagramUrl || questionData.diagramUrl;
-              questionData.diagramCaption = qTemplate.diagramCaption || questionData.diagramCaption;
-            } else if (i % 4 === 3) {
-              questionData.hasSubParts = true;
-              const concept = qTemplate.q.replace(/^(Regarding|True or False|\(?Theory Analysis[^\]]*\)?|\s*\[[^\]]+\])\s*/i, '').replace(/\?$/, '').trim();
+          for (let i = 0; i < topicQuestions.length; i++) {
+            const qTemplate = topicQuestions[i];
+            const isExplicitTheory = qTemplate.type === "THEORY" || qTemplate.hasSubParts;
+            const isTheory = isExplicitTheory || !qTemplate.a || i >= 16;
 
-              if (i % 8 === 3) {
-                // Style 1: 1a, ai, aii, aiii, 1b, bi, bii, 1c with diagram
-                questionData.diagramUrl = questionData.diagramUrl || SeedDiagrams.fullAdderCircuit;
-                questionData.diagramCaption = questionData.diagramCaption || `Figure 1.1: Functional schematic and system architecture for ${concept.slice(0, 45)}`;
-                questionData.subParts = [
-                  {
-                    id: "part-1a",
-                    label: "1a",
-                    prompt: `State the theoretical principles, operational axioms, and mathematical foundations of ${concept}.`,
-                    maxMarks: 4,
-                    modelAnswer: `Fundamental definition and properties: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Accurate statement of core definition and axioms", weight: 2 },
-                      { point: "Mathematical and theoretical formulation", weight: 2 }
-                    ],
-                    order: 1
-                  },
-                  {
-                    id: "part-ai",
-                    label: "ai",
-                    prompt: `Derive the governing equations and evaluate how intermediate state transitions affect performance under nominal conditions.`,
-                    maxMarks: 3,
-                    modelAnswer: `Step-by-step derivation: Operating characteristics derive directly from ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Proper derivation steps and algebraic formulations", weight: 1.5 },
-                      { point: "Evaluation of nominal operating conditions", weight: 1.5 }
-                    ],
-                    order: 2
-                  },
-                  {
-                    id: "part-aii",
-                    label: "aii",
-                    prompt: `Identify the critical path latency and compute the asymptotic time/resource bounds for this system.`,
-                    maxMarks: 3,
-                    modelAnswer: `Asymptotic complexity analysis: Resource bounds conform to standard theoretical constraints established in: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Correct asymptotic bounds specification", weight: 1.5 },
-                      { point: "Justification of critical path latency", weight: 1.5 }
-                    ],
-                    order: 3
-                  },
-                  {
-                    id: "part-aiii",
-                    label: "aiii",
-                    prompt: `Analyze failure modes, race conditions, or edge cases that arise when boundary inputs are supplied.`,
-                    maxMarks: 4,
-                    modelAnswer: `Edge-case analysis: When boundary extremes occur, safety invariants must be preserved as detailed in: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Identification of boundary condition edge cases", weight: 2 },
-                      { point: "Analysis of system stability and recovery", weight: 2 }
-                    ],
-                    order: 4
-                  },
-                  {
-                    id: "part-1b",
-                    label: "1b",
-                    prompt: `Refer to the provided schematic diagram. Discuss how the internal subsystem interconnects coordinate execution.`,
-                    diagramUrl: SeedDiagrams.timingWaveform,
-                    diagramCaption: `Figure 1.2: Waveform propagation and timing characteristics`,
-                    maxMarks: 4,
-                    modelAnswer: `Architectural coordination: Interconnect signals synchronize data flow between functional stages: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Interpretation of schematic subsystem connections", weight: 2 },
-                      { point: "Correlation between diagram components and runtime behavior", weight: 2 }
-                    ],
-                    order: 5
-                  },
-                  {
-                    id: "part-bi",
-                    label: "bi",
-                    prompt: `Formulate a practical implementation optimization to reduce computational or memory overhead by at least 25%.`,
-                    maxMarks: 4,
-                    modelAnswer: `Optimization strategy: Implementing pipelined caching or pruned representation based on: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Sound technical optimization mechanism", weight: 2 },
-                      { point: "Quantifiable reduction in computational or space overhead", weight: 2 }
-                    ],
-                    order: 6
-                  },
-                  {
-                    id: "part-bii",
-                    label: "bii",
-                    prompt: `Propose an error detection and mitigation scheme to maintain integrity across high-concurrency workloads.`,
-                    maxMarks: 4,
-                    modelAnswer: `Concurrency mitigation: Transactional locks, idempotent tokens, or atomic compare-and-swap primitives guarantee consistency.`,
-                    rubric: [
-                      { point: "Feasible fault-tolerant mitigation design", weight: 2 },
-                      { point: "Guarantees under high concurrency or packet loss", weight: 2 }
-                    ],
-                    order: 7
-                  },
-                  {
-                    id: "part-1c",
-                    label: "1c",
-                    prompt: `Synthesize industrial best practices and modern architectural trade-offs when deploying this solution at scale.`,
-                    maxMarks: 4,
-                    modelAnswer: `Industrial synthesis: Distributed scalability requires horizontal partitioning, telemetry logging, and automated failover.`,
-                    rubric: [
-                      { point: "Articulation of real-world scalability trade-offs", weight: 2 },
-                      { point: "Comprehensive conclusion adhering to engineering standards", weight: 2 }
-                    ],
-                    order: 8
-                  }
-                ];
+            const questionData: any = {
+              topicId: topic._id,
+              questionText: qTemplate.q,
+              explanation: qTemplate.exp || `Academic rationale for ${topic.name} in ${course.code}.`,
+              explanationSource: "manual",
+              eloRating: qTemplate.eloRating || (1000 + (tIdx * 80) + (i * 25)),
+              createdBy: adminActor.id,
+              diagramUrl: qTemplate.diagramUrl,
+              diagramCaption: qTemplate.diagramCaption,
+            };
+
+            if (isTheory) {
+              questionData.type = "THEORY";
+              if (qTemplate.hasSubParts && qTemplate.subParts && qTemplate.subParts.length > 0) {
+                questionData.hasSubParts = true;
+                questionData.subParts = qTemplate.subParts;
               } else {
-                // Style 2: 1(a), 1(a)(i), 1(a)(ii), 1(a)(iii), 1(b)(i), 1(b)(ii), 1(b)(iii), 1(c) with diagram
-                questionData.diagramUrl = questionData.diagramUrl || SeedDiagrams.cpuPipeline;
-                questionData.diagramCaption = questionData.diagramCaption || `Figure 2.1: Structural topology and data flow pipeline for ${concept.slice(0, 45)}`;
-                questionData.subParts = [
-                  {
-                    id: "part-1a",
-                    label: "1(a)",
-                    prompt: `Provide a rigorous theoretical overview and state the primary operational taxonomy of ${concept}.`,
-                    maxMarks: 4,
-                    modelAnswer: `Taxonomy and definition: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Comprehensive theoretical overview", weight: 2 },
-                      { point: "Correct taxonomic classification and terminology", weight: 2 }
-                    ],
-                    order: 1
-                  },
-                  {
-                    id: "part-1a-i",
-                    label: "1(a)(i)",
-                    prompt: `Formulate the mathematical or formal logic relations governing state changes in this model.`,
-                    maxMarks: 3,
-                    modelAnswer: `Formal state model: Based on ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Formal mathematical or logic notation", weight: 1.5 },
-                      { point: "Accurate state transition rules", weight: 1.5 }
-                    ],
-                    order: 2
-                  },
-                  {
-                    id: "part-1a-ii",
-                    label: "1(a)(ii)",
-                    prompt: `Evaluate algorithmic complexity and memory utilization under worst-case input permutations.`,
-                    maxMarks: 3,
-                    modelAnswer: `Worst-case complexity: Evaluated from foundational theorems in ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Accurate worst-case Big-O time complexity", weight: 1.5 },
-                      { point: "Memory footprint and space bounds analysis", weight: 1.5 }
-                    ],
-                    order: 3
-                  },
-                  {
-                    id: "part-1a-iii",
-                    label: "1(a)(iii)",
-                    prompt: `Identify key failure conditions or data inconsistencies that occur if synchronization invariants are violated.`,
-                    maxMarks: 4,
-                    modelAnswer: `Invariant violations: Race conditions or deadlock emerge if mutual exclusion or atomic commit fails: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Accurate identification of synchronization breakdown", weight: 2 },
-                      { point: "Impact on data integrity and consistency", weight: 2 }
-                    ],
-                    order: 4
-                  },
-                  {
-                    id: "part-1b-i",
-                    label: "1(b)(i)",
-                    prompt: `Refer to the pipeline and architecture diagram. Trace how an incoming data token progresses through each sequential stage.`,
-                    maxMarks: 4,
-                    modelAnswer: `Pipeline trace: The token is fetched, decoded, executed, checked against memory, and retired according to the stage flow.`,
-                    rubric: [
-                      { point: "Clear stage-by-stage data traversal explanation", weight: 2 },
-                      { point: "Reference to architectural diagram components", weight: 2 }
-                    ],
-                    order: 5
-                  },
-                  {
-                    id: "part-1b-ii",
-                    label: "1(b)(ii)",
-                    prompt: `Propose an architectural refactoring to eliminate pipeline stall bubbles or structural bottlenecks.`,
-                    maxMarks: 4,
-                    modelAnswer: `Bypass forwarding or multi-port buffering eliminates stalls: ${qTemplate.exp}`,
-                    rubric: [
-                      { point: "Viable architectural refactoring solution", weight: 2 },
-                      { point: "Elimination of stall cycles or resource contention", weight: 2 }
-                    ],
-                    order: 6
-                  },
-                  {
-                    id: "part-1b-iii",
-                    label: "1(b)(iii)",
-                    prompt: `Evaluate the trade-off between increased hardware complexity (area and power) versus execution speedup.`,
-                    maxMarks: 4,
-                    modelAnswer: `Cost-benefit evaluation: Additional bypass multiplexers increase silicon area and dynamic power consumption, which must be offset by sustained throughput gains.`,
-                    rubric: [
-                      { point: "Sound analysis of hardware area/power costs", weight: 2 },
-                      { point: "Quantitative or qualitative throughput justification", weight: 2 }
-                    ],
-                    order: 7
-                  },
-                  {
-                    id: "part-1c",
-                    label: "1c",
-                    prompt: `Summarize the broader impact of this technological design in modern distributed or mission-critical computing environments.`,
-                    maxMarks: 4,
-                    modelAnswer: `Broader synthesis: Provides the foundational reliability and low-latency response required in cloud computing and enterprise applications.`,
-                    rubric: [
-                      { point: "Contextualization within distributed/enterprise computing", weight: 2 },
-                      { point: "Clear synthesis and concluding evaluation", weight: 2 }
-                    ],
-                    order: 8
-                  }
+                questionData.hasSubParts = false;
+                questionData.modelAnswer = qTemplate.modelAnswer || `Comprehensive model answer for ${topic.name}: ${qTemplate.exp}`;
+                questionData.rubric = qTemplate.rubric || [
+                  { point: "Core principle and theoretical definition", weight: 0.5 },
+                  { point: "Applied analytical formulation and validation", weight: 0.5 }
                 ];
               }
             } else {
-              questionData.hasSubParts = false;
-              questionData.modelAnswer = qTemplate.modelAnswer || ("This is a detailed model answer for the concept: " + qTemplate.exp);
-              questionData.rubric = qTemplate.rubric || [
-                { point: "Identifies core concept", weight: 0.5 },
-                { point: "Provides accurate reasoning", weight: 0.5 }
+              questionData.type = "MULTIPLE_CHOICE";
+              questionData.options = [
+                { id: "A", text: qTemplate.a || "Standard verified protocol" },
+                { id: "B", text: qTemplate.b || "Secondary heuristic alternative" },
+                { id: "C", text: qTemplate.c || "Sub-optimal legacy methodology" },
+                { id: "D", text: qTemplate.d || "Unverified default fallback" },
               ];
+              questionData.correctAnswer = qTemplate.ans || "A";
             }
-          } else {
-            questionData.type = "MULTIPLE_CHOICE";
-            questionData.options = [
-              { id: "A", text: qTemplate.a },
-              { id: "B", text: qTemplate.b },
-              { id: "C", text: qTemplate.c },
-              { id: "D", text: qTemplate.d },
-            ];
-            questionData.correctAnswer = qTemplate.ans;
-          }
 
-          await questionController.create(
-            mockReq(adminActor, questionData) as Request,
-            qRes as unknown as Response,
-          );
+            courseQuestionsToInsert.push(questionData);
+          }
         }
-        logger.info(`Successfully seeded ${questionsToSeed.length} unique questions for ${course.title}`);
+
+        // Bulk insert the 100 questions for this course in a single fast operation
+        await Question.insertMany(courseQuestionsToInsert, { ordered: false });
+        logger.info(`    -> Seeded ${courseQuestionsToInsert.length} questions across ${createdTopics.length} topics for ${course.code}`);
       }
     }
+
+    // Invalidate Redis questions cache
+    await cacheService.deleteByPattern('questions:*').catch(() => {});
 
     // Assign Computer Science department and courses to demo student, mark isOnboarded: true
     const csDept = createdDepartments["Computer Science"];
