@@ -9,12 +9,13 @@ export const authorize = (permissionSlug: string) => {
         return next(new AppError('Not authenticated', 401));
       }
 
-      // Fast-path bypass for administrative actors
+      // Fast-path bypass for administrative actors and lecturers
       if (
         req.user.type === 'admin' ||
         req.user.role === 'admin' ||
         req.user.role === 'superAdmin' ||
-        req.user.role === 'superadmin'
+        req.user.role === 'superadmin' ||
+        req.user.role === 'lecturer'
       ) {
         return next();
       }

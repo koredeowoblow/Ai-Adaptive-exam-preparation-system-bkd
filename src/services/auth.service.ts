@@ -57,6 +57,8 @@ export class AuthService {
       role = 'superAdmin';
     } else if (roles.some((r: any) => r.slug === 'admin')) {
       role = 'admin';
+    } else if (roles.some((r: any) => r.slug === 'lecturer')) {
+      role = 'lecturer';
     }
 
     const tokens = this.generateTokens(student.id, role);
@@ -76,9 +78,10 @@ export class AuthService {
   }
 
   generateTokens(userId: string, role: string = 'student') {
+    const isStaff = role === 'admin' || role === 'superAdmin' || role === 'lecturer';
     const accessToken = jwt.sign({ 
       id: userId, 
-      type: role === 'admin' || role === 'superAdmin' ? 'admin' : 'student',
+      type: isStaff ? 'admin' : 'student',
       role 
     }, env.JWT_SECRET, {
       algorithm: 'HS256',
@@ -113,6 +116,8 @@ export class AuthService {
       role = 'superAdmin';
     } else if (roles.some((r: any) => r.slug === 'admin')) {
       role = 'admin';
+    } else if (roles.some((r: any) => r.slug === 'lecturer')) {
+      role = 'lecturer';
     }
 
     const rawMap = (student as any).courseExamDates || {};

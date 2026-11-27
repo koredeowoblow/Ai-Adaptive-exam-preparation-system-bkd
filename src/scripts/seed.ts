@@ -142,12 +142,20 @@ export async function seed() {
     ]);
     logger.info("Seeded base achievements.");
 
-    // 2. Base Admin Roles
-    logger.info("--- SEEDING ADMIN ROLE ---");
+    // 2. Base Admin & Lecturer Roles
+    logger.info("--- SEEDING ADMIN & LECTURER ROLES ---");
     const adminRole = await Role.create({
       name: "Administrator",
       slug: "admin",
       description: "System administrator with full access",
+      isSystem: true,
+      permissionIds: [],
+    });
+
+    const lecturerRole = await Role.create({
+      name: "Lecturer",
+      slug: "lecturer",
+      description: "Academic staff member with question upload and authoring permissions",
       isSystem: true,
       permissionIds: [],
     });
@@ -190,6 +198,26 @@ export async function seed() {
     logger.info(`Registered Student User: ${student.email}`);
 
     const studentActor = { id: student.id };
+
+    // 4b. Demo Lecturer User
+    logger.info("--- SEEDING LECTURER USER ---");
+    const lecturerPassword = process.env.DEMO_LECTURER_PASSWORD || "LecturerPassword123!";
+    const lecturerAuthRes = new MockRes();
+    await authController.register(
+      mockReq(null, {
+        email: "lecturer@eduadapt.com",
+        password: lecturerPassword,
+        name: "Dr. Adebayo Ogunlesi (Senior Lecturer)",
+      }) as Request,
+      lecturerAuthRes as unknown as Response,
+    );
+    const lecturer = lecturerAuthRes.responseData?.data?.user;
+    if (!lecturer) throw new Error("Failed to create lecturer user");
+
+    await Student.findByIdAndUpdate(lecturer.id, {
+      $push: { roleIds: lecturerRole._id },
+    });
+    logger.info(`Registered Lecturer User: ${lecturer.email}`);
 
     // 5. Authentic LASUSTECH Departments, Courses by Level, Topics, and Questions
     logger.info("--- SEEDING AUTHENTIC LASUSTECH DEPARTMENTS & LEVEL COURSES ---");
