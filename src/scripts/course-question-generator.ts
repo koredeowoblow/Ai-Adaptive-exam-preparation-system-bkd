@@ -89,7 +89,7 @@ const QUESTION_PERSPECTIVES = [
 ];
 
 /**
- * Generates 60 questions for a single curriculum topic (55 MCQs + 5 Theory questions).
+ * Generates 20 questions for a single curriculum topic (16 MCQs + 4 Theory questions = 100/course across 5 topics).
  * Both MCQs and Theory questions feature authentic diagrams from DIAGRAM_POOL.
  */
 function generateQuestionsForTopic(
@@ -107,21 +107,21 @@ function generateQuestionsForTopic(
   // 1. Incorporate tailored existing bank questions matching this topic slot
   const relevantExisting = existingBank.filter((_, idx) => idx % 5 === topicIndex);
   for (const eq of relevantExisting) {
-    if (questions.length < 55) {
+    if (questions.length < 16) {
       questions.push(eq);
     }
   }
 
-  // 2. Generate Multiple Choice Questions (up to 55 MCQs)
-  const targetMcqCount = 55;
+  // 2. Generate Multiple Choice Questions (up to 16 MCQs per topic = 80 MCQs per course)
+  const targetMcqCount = 16;
   let mcqIdx = questions.filter(q => q.type !== 'THEORY' && !q.hasSubParts).length;
 
   while (mcqIdx < targetMcqCount) {
     const perspective = QUESTION_PERSPECTIVES[mcqIdx % QUESTION_PERSPECTIVES.length];
     const eloRating = 1000 + Math.floor((mcqIdx / targetMcqCount) * 780) + (mcqIdx % 20);
 
-    // 15 MCQs per topic have embedded vector diagrams!
-    const isDiagramMcq = mcqIdx < 15;
+    // 4 MCQs per topic have embedded vector diagrams
+    const isDiagramMcq = mcqIdx < 4;
     const diagram = (mcqIdx % 2 === 0) ? primaryDiagram : secondaryDiagram;
 
     const correctConcept = `${topicTitle}: Verified standard protocol enforcing ${perspective.theme.toLowerCase()}`;
@@ -259,42 +259,10 @@ function generateQuestionsForTopic(
     eloRating: 1650 + (topicIndex * 25)
   } as any);
 
-  // Theory 3: Multi-part with subparts 3(a), 3(b) + Diagram
-  questions.push({
-    q: `[Theory Empirical Verification 3 - ${course.code}] Experimental protocol, diagnostic instrumentation, and statistical validation for: "${topicTitle}".`,
-    exp: `Empirical design of experiment and statistical significance testing for ${topicTitle}.`,
-    type: "THEORY",
-    diagramUrl: primaryDiagram.url,
-    diagramCaption: `Figure ${(topicIndex + 1)}.3: Instrumentation configuration and diagnostic telemetry`,
-    hasSubParts: true,
-    subParts: [
-      {
-        id: `part-${topicIndex + 1}-3a`,
-        label: "3(a)",
-        prompt: `Formulate a controlled experimental or audit methodology to measure variance and accuracy across diverse operating regimes.`,
-        maxMarks: 5,
-        modelAnswer: `Experimental setup: Establish randomized block sampling, control baseline groups, and calibrated instrumentation to record telemetry with 95% confidence intervals.`,
-        rubric: [
-          { point: "Sound experimental or audit design", weight: 2.5 },
-          { point: "Calibration and error boundary specifications", weight: 2.5 }
-        ],
-        order: 1
-      },
-      {
-        id: `part-${topicIndex + 1}-3b`,
-        label: "3(b)",
-        prompt: `Interpret statistical regression curves or distribution plots to test the null hypothesis against empirical telemetry data.`,
-        maxMarks: 5,
-        modelAnswer: `Hypothesis validation: Compute p-values and F-statistics against alpha = 0.05. Rejection of the null hypothesis demonstrates statistically significant performance gains.`,
-        rubric: [
-          { point: "Correct application of hypothesis test criteria", weight: 2.5 },
-          { point: "Rigorous interpretation of experimental telemetry", weight: 2.5 }
-        ],
-        order: 2
-      }
-    ],
-    eloRating: 1700 + (topicIndex * 20)
-  } as any);
+  // 3. Generate 4 Comprehensive Theory Questions (2 multi-part with diagrams, 2 single-part analytical)
+  // Theory 1: Multi-part with subparts 1(a), 1(b), 1(c) + Diagram (above)
+  // Theory 2: Multi-part with subparts 2(a), 2(b) + Diagram (above)
+  // Theory 3 (Single-part analytical) & Theory 4 (Single-part comparative) below:
 
   // Theory 4: Single-part analytical question
   questions.push({
@@ -326,11 +294,11 @@ function generateQuestionsForTopic(
     eloRating: 1450 + (topicIndex * 20)
   } as any);
 
-  return questions.slice(0, 60);
+  return questions;
 }
 
 /**
- * Generates 300 questions for any course across its 5 curriculum topics (60 questions per topic).
+ * Generates ~100 questions for any course across its 5 curriculum topics (20 questions per topic).
  */
 export function generateCourseQuestions(
   course: SeedCourse,

@@ -17,7 +17,7 @@ export class CourseController {
 
     const items = await courseService.getCourses(tokenUser, limit, cursor);
       
-    const nextCursor = items.length > 0 ? items[items.length - 1]._id : null;
+    const nextCursor = items.length === limit ? items[items.length - 1]._id : null;
     return sendResponse(res, 200, 'Courses retrieved successfully', { items, limit, nextCursor });
   };
 
@@ -39,7 +39,7 @@ export class CourseController {
     const cursor = req.query.cursor as string | undefined;
 
     const items = await courseService.getCoursesByDepartment(reqDeptId, user, limit, cursor);
-    const nextCursor = items.length > 0 ? items[items.length - 1]._id : null;
+    const nextCursor = items.length === limit ? items[items.length - 1]._id : null;
     return sendResponse(res, 200, 'Department courses retrieved successfully', { items, limit, nextCursor });
   };
 

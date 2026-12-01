@@ -1,11 +1,12 @@
 import { SeedDepartment } from "./lasustech-data";
 import { lasustechSeedData as baseDepartments } from "./lasustech-data";
+import { applyStandardCatalogExpansion } from "./standard-catalog-expansion";
 
 /**
  * Complete Academic Collegiate Structure for Lagos State University of Science and Technology (LASUSTECH)
  * Formally converted from Lagos State Polytechnic (LASPOTECH), Ikorodu.
  * 
- * 5 COLLEGES | 42 DEPARTMENTS | ~195 UNDERGRADUATE COURSES
+ * 5 COLLEGES | 42 DEPARTMENTS | ~1,092 UNDERGRADUATE COURSES (6 COURSES PER ACTIVE LEVEL)
  */
 
 export const additionalLasustechDepartments: SeedDepartment[] = [
@@ -301,9 +302,10 @@ export const additionalLasustechDepartments: SeedDepartment[] = [
 ];
 
 /**
- * Merges all official LASUSTECH departments (42 departments in total across all 5 Colleges).
+ * Merges all official LASUSTECH departments (42 departments in total across all 5 Colleges),
+ * expanded to the standard 6 accredited courses per active academic level.
  */
-export const completeLasustechCatalog: SeedDepartment[] = [
+export const completeLasustechCatalog: SeedDepartment[] = applyStandardCatalogExpansion([
   ...baseDepartments,
   ...additionalLasustechDepartments
-];
+]);

@@ -19,7 +19,7 @@ export class DepartmentController {
     const cursor = req.query.cursor as string | undefined;
 
     const items = await departmentService.getAllDepartments(limit, cursor);
-    const nextCursor = items.length > 0 ? items[items.length - 1]._id : null;
+    const nextCursor = items.length === limit ? items[items.length - 1]._id : null;
     return sendResponse(res, 200, 'Departments retrieved successfully', { items, limit, nextCursor });
   };
 
