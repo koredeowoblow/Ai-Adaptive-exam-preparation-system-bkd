@@ -282,7 +282,7 @@ export async function seed() {
           for (let i = 0; i < topicQuestions.length; i++) {
             const qTemplate = topicQuestions[i];
             const isExplicitTheory = qTemplate.type === "THEORY" || qTemplate.hasSubParts;
-            const isTheory = isExplicitTheory || !qTemplate.a || i >= 16;
+            const isTheory = isExplicitTheory || (!qTemplate.a && qTemplate.type !== "MULTIPLE_CHOICE");
 
             const questionData: any = {
               topicId: topic._id,

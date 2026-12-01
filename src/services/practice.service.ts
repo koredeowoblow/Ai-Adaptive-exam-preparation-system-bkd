@@ -908,14 +908,18 @@ export class PracticeService {
       const chunkIndex = Math.floor(session.questionsServed.length / adaptiveConfig.chunkSize);
       const chunkSeed = `${session.seed || 'seed'}_chunk_${chunkIndex}`;
 
+      const chunkTypeMix = (session.questionTypeMix as any) || 'OBJECTIVE_ONLY';
+      const chunkObjectiveCount = chunkTypeMix === 'THEORY_ONLY' ? 0 : nextChunkSize;
+      const chunkTheoryCount = chunkTypeMix === 'THEORY_ONLY' ? nextChunkSize : 0;
+
       const strategy = getStrategy(session.strategy);
       const selectionContext: QuestionSelectionContext = {
         studentId,
         courseId: courseIdStr,
         allowedTotal: nextChunkSize,
-        objectiveCount: nextChunkSize,
-        theoryCount: 0,
-        questionType: (session.questionTypeMix as any) || 'OBJECTIVE_ONLY',
+        objectiveCount: chunkObjectiveCount,
+        theoryCount: chunkTheoryCount,
+        questionType: chunkTypeMix,
         mode: (session.mode as any) || 'quick',
         ratings,
         recentExcludedIds: seenIds,

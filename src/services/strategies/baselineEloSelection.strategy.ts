@@ -41,12 +41,20 @@ export class BaselineEloSelectionStrategy implements IQuestionSelectionStrategy 
     const seenTexts = new Set<string>();
     const results: SelectedQuestionResult[] = [];
 
-    let remainingMCQ = objectiveCount;
-    let remainingTheory = theoryCount;
+    const strictType: 'MULTIPLE_CHOICE' | 'THEORY' | undefined =
+      ctx.questionType === 'OBJECTIVE_ONLY'
+        ? 'MULTIPLE_CHOICE'
+        : ctx.questionType === 'THEORY_ONLY'
+          ? 'THEORY'
+          : undefined;
+
+    let remainingMCQ = strictType === 'THEORY' ? 0 : objectiveCount;
+    let remainingTheory = strictType === 'MULTIPLE_CHOICE' ? 0 : theoryCount;
 
     const consume = (questions: any[], topicId: string, currentTargetElo: number, bucketName: any) => {
       for (const q of questions) {
         if (results.length >= allowedTotal) break;
+        if (strictType && q.type !== strictType) continue;
         const idStr = q._id.toString();
         const norm = (q.questionText || '').trim().toLowerCase();
 
@@ -124,17 +132,19 @@ export class BaselineEloSelectionStrategy implements IQuestionSelectionStrategy 
       }
     }
 
-    // 3. Flex fill
+    // 3. Flex fill (strictly honoring questionType if OBJECTIVE_ONLY or THEORY_ONLY)
     if (results.length < allowedTotal) {
       for (const r of ratings) {
         if (results.length >= allowedTotal) break;
         const deficit = allowedTotal - results.length;
+        const flexMcq = strictType === 'THEORY' ? 0 : deficit;
+        const flexTheory = strictType === 'MULTIPLE_CHOICE' ? 0 : deficit;
         const flexBatch = await adaptiveService.selectBatchQuestions(
           r.topicId,
           targetRating,
           Array.from(seenIds),
-          deficit,
-          deficit,
+          flexMcq,
+          flexTheory,
           Array.from(seenTexts)
         );
         consume(flexBatch, r.topicId, targetRating, strategy);

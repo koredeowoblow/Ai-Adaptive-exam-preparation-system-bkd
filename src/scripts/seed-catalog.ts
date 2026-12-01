@@ -31,7 +31,7 @@ function buildQuestionDocuments(
   for (let i = 0; i < topicQuestions.length; i++) {
     const qTemplate = topicQuestions[i];
     const isExplicitTheory = qTemplate.type === "THEORY" || qTemplate.hasSubParts;
-    const isTheory = isExplicitTheory || !qTemplate.a || i >= 16;
+    const isTheory = isExplicitTheory || (!qTemplate.a && qTemplate.type !== "MULTIPLE_CHOICE");
 
     const questionData: any = {
       topicId,
@@ -228,7 +228,7 @@ export async function seedCatalog() {
         topicsCreated += createdTopics.length;
       }
 
-      // Count existing questions per topic across this department in 1 aggregation
+      // Collect all topic IDs across this department
       const allDeptTopicIds: mongoose.Types.ObjectId[] = [];
       for (const m of topicsByCourseId.values()) {
         for (const t of m.values()) {
@@ -236,18 +236,33 @@ export async function seedCatalog() {
         }
       }
 
-      const countsAgg =
-        allDeptTopicIds.length > 0
-          ? await Question.aggregate([
-              { $match: { topicId: { $in: allDeptTopicIds } } },
-              { $group: { _id: "$topicId", count: { $sum: 1 } } },
-            ])
-          : [];
-      const qCountByTopicId = new Map<string, number>(
-        countsAgg.map((row: any) => [String(row._id), row.count])
-      );
+      // Fetch existing questions (type + prompt) across this department's topics to support non-destructive top-up
+      const existingTopicStats = new Map<
+        string,
+        { mcq: number; theory: number; texts: Set<string> }
+      >();
+      if (allDeptTopicIds.length > 0) {
+        const existingDocs = await Question.find({ topicId: { $in: allDeptTopicIds } })
+          .select("topicId type questionText")
+          .lean();
+        for (const doc of existingDocs as any[]) {
+          const tid = String(doc.topicId);
+          let entry = existingTopicStats.get(tid);
+          if (!entry) {
+            entry = { mcq: 0, theory: 0, texts: new Set<string>() };
+            existingTopicStats.set(tid, entry);
+          }
+          if (doc.type === "THEORY") entry.theory++;
+          else entry.mcq++;
+          const norm = (doc.questionText || "").trim().toLowerCase();
+          if (norm) entry.texts.add(norm);
+        }
+      }
 
-      // Populate questions for courses whose topics do not yet meet the full bank threshold
+      const TARGET_MCQ_PER_TOPIC = 50; // 250 Objective per 5-topic course
+      const TARGET_THEORY_PER_TOPIC = 40; // 200 Theory per 5-topic course
+
+      // Top up any topic whose Objective (< 50) or Theory (< 40) count is below target
       const deptQuestionsPayload: any[] = [];
       for (const cData of dData.courses) {
         const course = courseByCode.get(cData.code.toUpperCase());
@@ -260,41 +275,70 @@ export async function seedCatalog() {
         const topicDocs = topicTitles.map((name) => topicMap.get(name)).filter(Boolean);
         if (topicDocs.length === 0) continue;
 
-        const existingCourseQuestionCount = topicDocs.reduce(
-          (sum, t) => sum + (qCountByTopicId.get(String(t._id)) || 0),
-          0
-        );
-
-        // Preserve already-seeded courses with >= 80 questions so existing session/review IDs stay valid
-        if (existingCourseQuestionCount >= 80) {
-          continue;
+        let needsTopUp = false;
+        for (const t of topicDocs) {
+          const st = existingTopicStats.get(String(t._id));
+          if (!st || st.mcq < TARGET_MCQ_PER_TOPIC || st.theory < TARGET_THEORY_PER_TOPIC) {
+            needsTopUp = true;
+            break;
+          }
         }
+        if (!needsTopUp) continue;
 
         const questionsByTopic = generateCourseQuestions(cData, topicTitles);
-        const partialTopicIds: mongoose.Types.ObjectId[] = [];
         for (let tIdx = 0; tIdx < topicDocs.length; tIdx++) {
           const topic = topicDocs[tIdx];
-          const existingCount = qCountByTopicId.get(String(topic._id)) || 0;
-          if (existingCount >= 16) {
-            continue;
-          }
-          if (existingCount > 0) {
-            partialTopicIds.push(topic._id);
-          }
-          const topicQuestions = questionsByTopic[tIdx] || [];
-          deptQuestionsPayload.push(
-            ...buildQuestionDocuments(cData.code, topic._id, topic.name, tIdx, topicQuestions, actorId)
-          );
-        }
+          const stats = existingTopicStats.get(String(topic._id)) || {
+            mcq: 0,
+            theory: 0,
+            texts: new Set<string>(),
+          };
 
-        if (partialTopicIds.length > 0) {
-          await Question.deleteMany({ topicId: { $in: partialTopicIds } });
+          const needMcq = Math.max(0, TARGET_MCQ_PER_TOPIC - stats.mcq);
+          const needTheory = Math.max(0, TARGET_THEORY_PER_TOPIC - stats.theory);
+          if (needMcq === 0 && needTheory === 0) continue;
+
+          const generatedForTopic = questionsByTopic[tIdx] || [];
+          const hasExistingDiagrams = stats.mcq + stats.theory > 0;
+
+          let addedMcq = 0;
+          let addedTheory = 0;
+          const toAddTemplates: any[] = [];
+
+          for (const qT of generatedForTopic) {
+            const normText = (qT.q || "").trim().toLowerCase();
+            if (!normText || stats.texts.has(normText)) continue;
+
+            const isTh = qT.type === "THEORY" || qT.hasSubParts || (!qT.a && qT.type !== "MULTIPLE_CHOICE");
+            if (isTh && addedTheory < needTheory) {
+              // Avoid duplicating heavy SVG diagrams when topping up already-seeded courses
+              const tpl = hasExistingDiagrams && qT.diagramUrl
+                ? { ...qT, diagramUrl: undefined, diagramCaption: undefined }
+                : qT;
+              toAddTemplates.push(tpl);
+              stats.texts.add(normText);
+              addedTheory++;
+            } else if (!isTh && addedMcq < needMcq) {
+              const tpl = hasExistingDiagrams && qT.diagramUrl
+                ? { ...qT, diagramUrl: undefined, diagramCaption: undefined }
+                : qT;
+              toAddTemplates.push(tpl);
+              stats.texts.add(normText);
+              addedMcq++;
+            }
+          }
+
+          if (toAddTemplates.length > 0) {
+            deptQuestionsPayload.push(
+              ...buildQuestionDocuments(cData.code, topic._id, topic.name, tIdx, toAddTemplates, actorId)
+            );
+          }
         }
       }
 
       if (deptQuestionsPayload.length > 0) {
-        // Insert in compact batches of 200 so MongoDB Atlas heartbeat monitor never starves over network links
-        const BATCH_SIZE = 200;
+        // Insert in compact batches of 500 (~350 KB BSON for text items) with transient retry
+        const BATCH_SIZE = 500;
         for (let offset = 0; offset < deptQuestionsPayload.length; offset += BATCH_SIZE) {
           const batch = deptQuestionsPayload.slice(offset, offset + BATCH_SIZE);
           let attempt = 0;

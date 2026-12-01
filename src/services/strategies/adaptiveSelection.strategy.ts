@@ -38,17 +38,25 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
     const randFn = ctx.random || Math.random;
 
     const seenIds = new Set<string>();
+    const checkedDueCardIds = new Set<string>();
     const sessionSeenTexts = new Set<string>();
     const recentTextSet = new Set<string>(
       recentExcludedTexts.map((t) => (t || '').trim().toLowerCase()).filter(Boolean)
     );
 
+    const strictType: 'MULTIPLE_CHOICE' | 'THEORY' | undefined =
+      ctx.questionType === 'OBJECTIVE_ONLY'
+        ? 'MULTIPLE_CHOICE'
+        : ctx.questionType === 'THEORY_ONLY'
+          ? 'THEORY'
+          : undefined;
+
     const results: SelectedQuestionResult[] = [];
     // Initialize topic history from previous chunks in the sitting (if any) to preserve rotation guard across chunks
     const topicHistory: string[] = ctx.recentTopicHistory ? [...ctx.recentTopicHistory] : [];
 
-    let remainingMCQ = objectiveCount;
-    let remainingTheory = theoryCount;
+    let remainingMCQ = strictType === 'THEORY' ? 0 : objectiveCount;
+    let remainingTheory = strictType === 'MULTIPLE_CHOICE' ? 0 : theoryCount;
     let confidenceBuildersUsed = 0;
     let reviewCardsServed = 0;
 
@@ -56,7 +64,7 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
     let activeMissStreak = ctx.consecutiveMisses || 0;
 
     while (results.length < allowedTotal) {
-      // 0. Interleave Leitner Spaced Repetition Due Card if available and under quota
+      // 0. Interleave Leitner Spaced Repetition Due Card if available, matching questionType, and under quota
       if (
         adaptiveConfig.leitner.enabled &&
         ctx.dueReviewCards &&
@@ -64,23 +72,39 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
         reviewCardsServed < adaptiveConfig.leitner.quotaPerChunk
       ) {
         const nextDueCard = ctx.dueReviewCards.find((card) => {
-          const cardQId = (card.questionId?._id || card.questionId)?.toString();
-          return cardQId && !seenIds.has(cardQId);
+          const rawQ = card.questionId;
+          const cardQId = (rawQ?._id || rawQ)?.toString();
+          if (!cardQId || seenIds.has(cardQId) || checkedDueCardIds.has(cardQId)) return false;
+          const cardType = typeof rawQ === 'object' && rawQ?.type ? rawQ.type : undefined;
+          if (strictType && cardType && cardType !== strictType) return false;
+          if (!strictType) {
+            if (cardType === 'THEORY' && remainingTheory <= 0) return false;
+            if (cardType && cardType !== 'THEORY' && remainingMCQ <= 0) return false;
+          }
+          return true;
         });
 
         if (nextDueCard) {
           let cardQuestion = nextDueCard.questionId;
           const cardQId = (cardQuestion?._id || cardQuestion).toString();
+          checkedDueCardIds.add(cardQId);
           if (!cardQuestion || typeof cardQuestion === 'string' || !cardQuestion.questionText) {
             cardQuestion = await questionRepository.findByIdDirect(cardQId);
           }
 
-          if (cardQuestion) {
+          const cardType = cardQuestion?.type === 'THEORY' ? 'THEORY' : 'MULTIPLE_CHOICE';
+          const matchesTypeQuota = strictType
+            ? cardType === strictType
+            : cardType === 'THEORY'
+              ? remainingTheory > 0
+              : remainingMCQ > 0;
+
+          if (cardQuestion && matchesTypeQuota) {
             seenIds.add(cardQId);
             const normText = (cardQuestion.questionText || '').trim().toLowerCase();
             if (normText) sessionSeenTexts.add(normText);
 
-            if (cardQuestion.type === 'THEORY') {
+            if (cardType === 'THEORY') {
               remainingTheory = Math.max(0, remainingTheory - 1);
             } else {
               remainingMCQ = Math.max(0, remainingMCQ - 1);
@@ -181,14 +205,17 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
         flags.push('ROTATION_GUARD_RELAXED');
       }
 
-      // 4. Determine needed question type for this slot
-      const neededType = remainingTheory > 0 && remainingMCQ > 0
-        ? randFn() < 0.5 ? 'THEORY' : 'MULTIPLE_CHOICE'
-        : remainingTheory > 0 ? 'THEORY' : 'MULTIPLE_CHOICE';
+      // 4. Determine needed question type for this slot (never violate strict OBJECTIVE_ONLY / THEORY_ONLY)
+      const neededType: 'MULTIPLE_CHOICE' | 'THEORY' = strictType
+        ? strictType
+        : remainingTheory > 0 && remainingMCQ > 0
+          ? randFn() < 0.5 ? 'THEORY' : 'MULTIPLE_CHOICE'
+          : remainingTheory > 0 ? 'THEORY' : 'MULTIPLE_CHOICE';
 
-      // 5. Fetch closest question from topic
+      // 5. Fetch closest question from topic matching neededType
       const combinedExcludedIds = Array.from(new Set([...recentExcludedIds, ...seenIds]));
       const combinedExcludedTexts = Array.from(new Set([...recentTextSet, ...sessionSeenTexts]));
+      const otherTopicRatings = ratings.filter((r) => r.topicId !== selectedTopic.topicId);
 
       let candidateQuestions = await questionRepository.findManyOptimalQuestions(
         selectedTopic.topicId,
@@ -199,20 +226,48 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
         combinedExcludedTexts
       );
 
-      // Fallback: If no question of neededType, try any available type
+      // Fallback 1: Try other course topics preserving neededType and recent exclusions
       if (candidateQuestions.length === 0) {
+        for (const fallbackTopic of otherTopicRatings) {
+          candidateQuestions = await questionRepository.findManyOptimalQuestions(
+            fallbackTopic.topicId,
+            targetElo,
+            combinedExcludedIds,
+            1,
+            neededType,
+            combinedExcludedTexts
+          );
+          if (candidateQuestions.length > 0) break;
+        }
+      }
+
+      // Fallback 2: Relax recent session exclusions (still excluding in-session seenIds) while strictly preserving neededType
+      if (candidateQuestions.length === 0 && (recentExcludedIds.length > 0 || recentTextSet.size > 0)) {
         candidateQuestions = await questionRepository.findManyOptimalQuestions(
           selectedTopic.topicId,
           targetElo,
-          combinedExcludedIds,
+          Array.from(seenIds),
           1,
-          undefined,
-          combinedExcludedTexts
+          neededType,
+          Array.from(sessionSeenTexts)
         );
+        if (candidateQuestions.length === 0) {
+          for (const fallbackTopic of otherTopicRatings) {
+            candidateQuestions = await questionRepository.findManyOptimalQuestions(
+              fallbackTopic.topicId,
+              targetElo,
+              Array.from(seenIds),
+              1,
+              neededType,
+              Array.from(sessionSeenTexts)
+            );
+            if (candidateQuestions.length > 0) break;
+          }
+        }
       }
 
-      // Fallback: If topic exhausted with recent exclusions, retry without recent exclusions
-      if (candidateQuestions.length === 0 && (recentExcludedIds.length > 0 || recentTextSet.size > 0)) {
+      // Fallback 3 (MIXED mode only): allow opposite type when neededType is exhausted across all topics
+      if (candidateQuestions.length === 0 && !strictType) {
         candidateQuestions = await questionRepository.findManyOptimalQuestions(
           selectedTopic.topicId,
           targetElo,
@@ -221,24 +276,22 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
           undefined,
           Array.from(sessionSeenTexts)
         );
+        if (candidateQuestions.length === 0) {
+          for (const fallbackTopic of otherTopicRatings) {
+            candidateQuestions = await questionRepository.findManyOptimalQuestions(
+              fallbackTopic.topicId,
+              targetElo,
+              Array.from(seenIds),
+              1,
+              undefined,
+              Array.from(sessionSeenTexts)
+            );
+            if (candidateQuestions.length > 0) break;
+          }
+        }
       }
 
-      // If this topic has zero eligible questions, iterate through other topics
-      if (candidateQuestions.length === 0) {
-        const otherTopicRatings = ratings.filter((r) => r.topicId !== selectedTopic.topicId);
-        for (const fallbackTopic of otherTopicRatings) {
-          candidateQuestions = await questionRepository.findManyOptimalQuestions(
-            fallbackTopic.topicId,
-            targetElo,
-            Array.from(seenIds),
-            1,
-            undefined,
-            Array.from(sessionSeenTexts)
-          );
-          if (candidateQuestions.length > 0) break;
-        }
-        if (candidateQuestions.length === 0) break;
-      }
+      if (candidateQuestions.length === 0) break;
 
       const q = candidateQuestions[0];
       const idStr = q._id.toString();

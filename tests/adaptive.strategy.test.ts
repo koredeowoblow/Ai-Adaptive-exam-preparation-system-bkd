@@ -583,4 +583,118 @@ describe('Chunk A & B: Adaptive Question Selection Engine, Time Signals, Leitner
       expect(results[0].decisionLog.topicId).toBe(topicB);
     });
   });
+
+  describe('12. Strict Question Type Enforcement (OBJECTIVE_ONLY & THEORY_ONLY)', () => {
+    it('never serves THEORY questions in OBJECTIVE_ONLY mode even with due THEORY Leitner cards and recent exclusions', async () => {
+      const strategy = new AdaptiveSelectionStrategy();
+
+      (questionRepository.findManyOptimalQuestions as jest.Mock).mockImplementation(
+        (_topicId, targetElo, excludedIds, _limit, questionType) => {
+          // Simulate topicA having only 1 MCQ left unless recent exclusions are relaxed
+          if (questionType === 'THEORY') {
+            return Promise.resolve([
+              { _id: new mongoose.Types.ObjectId(), topicId: topicA, eloRating: 1000, type: 'THEORY', questionText: 'Theory leak Q' },
+            ]);
+          }
+          if (questionType === undefined) {
+            return Promise.resolve([
+              { _id: new mongoose.Types.ObjectId(), topicId: topicA, eloRating: 1000, type: 'THEORY', questionText: 'Untyped fallback theory' },
+            ]);
+          }
+          return Promise.resolve([
+            {
+              _id: new mongoose.Types.ObjectId(),
+              topicId: topicB,
+              eloRating: Math.round(targetElo),
+              type: 'MULTIPLE_CHOICE',
+              questionText: `Strict MCQ ${Math.random()}`,
+            },
+          ]);
+        }
+      );
+
+      const results = await strategy.selectQuestions({
+        studentId: dummyStudentId,
+        courseId: dummyCourseId,
+        allowedTotal: 5,
+        objectiveCount: 5,
+        theoryCount: 0,
+        questionType: 'OBJECTIVE_ONLY',
+        mode: 'quick',
+        ratings: mockRatings,
+        recentExcludedIds: ['old_q1'],
+        recentExcludedTexts: ['Old MCQ'],
+        dueReviewCards: [
+          {
+            box: 1,
+            intervalDays: 1,
+            topicId: topicA,
+            questionId: {
+              _id: new mongoose.Types.ObjectId(),
+              topicId: topicA,
+              type: 'THEORY',
+              questionText: 'Due Theory Card Should Be Skipped',
+              eloRating: 1000,
+            },
+          },
+        ],
+      });
+
+      expect(results.length).toBe(5);
+      expect(results.every((r) => r.question.type === 'MULTIPLE_CHOICE')).toBe(true);
+    });
+
+    it('never serves MULTIPLE_CHOICE questions in THEORY_ONLY mode even with due MCQ Leitner cards', async () => {
+      const strategy = new AdaptiveSelectionStrategy();
+
+      (questionRepository.findManyOptimalQuestions as jest.Mock).mockImplementation(
+        (topicId, targetElo, _excludedIds, _limit, questionType) => {
+          if (questionType !== 'THEORY') {
+            return Promise.resolve([
+              { _id: new mongoose.Types.ObjectId(), topicId, eloRating: 1000, type: 'MULTIPLE_CHOICE', questionText: 'MCQ leak' },
+            ]);
+          }
+          return Promise.resolve([
+            {
+              _id: new mongoose.Types.ObjectId(),
+              topicId,
+              eloRating: Math.round(targetElo),
+              type: 'THEORY',
+              questionText: `Strict Theory ${Math.random()}`,
+            },
+          ]);
+        }
+      );
+
+      const results = await strategy.selectQuestions({
+        studentId: dummyStudentId,
+        courseId: dummyCourseId,
+        allowedTotal: 3,
+        objectiveCount: 0,
+        theoryCount: 3,
+        questionType: 'THEORY_ONLY',
+        mode: 'quick',
+        ratings: mockRatings,
+        recentExcludedIds: [],
+        recentExcludedTexts: [],
+        dueReviewCards: [
+          {
+            box: 1,
+            intervalDays: 1,
+            topicId: topicA,
+            questionId: {
+              _id: new mongoose.Types.ObjectId(),
+              topicId: topicA,
+              type: 'MULTIPLE_CHOICE',
+              questionText: 'Due MCQ Card Should Be Skipped',
+              eloRating: 1000,
+            },
+          },
+        ],
+      });
+
+      expect(results.length).toBe(3);
+      expect(results.every((r) => r.question.type === 'THEORY')).toBe(true);
+    });
+  });
 });

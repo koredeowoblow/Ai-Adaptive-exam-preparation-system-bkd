@@ -101,11 +101,18 @@ export class RandomSelectionStrategy implements IQuestionSelectionStrategy {
     consume(shuffledMCQs, objectiveCount);
     consume(shuffledTheories, theoryCount);
 
-    // If quotas underfilled due to recent exclusions, fallback to all questions
+    // If quotas underfilled due to recent exclusions, fallback to questions strictly matching questionType
     if (results.length < allowedTotal) {
+      const strictTypeFilter: { type?: 'MULTIPLE_CHOICE' | 'THEORY' } =
+        ctx.questionType === 'OBJECTIVE_ONLY'
+          ? { type: 'MULTIPLE_CHOICE' }
+          : ctx.questionType === 'THEORY_ONLY'
+            ? { type: 'THEORY' }
+            : {};
       const fallbackQuestions = await Question.find({
         topicId: { $in: topicObjectIds },
         _id: { $nin: Array.from(seenIds).map((id) => new mongoose.Types.ObjectId(id)) },
+        ...strictTypeFilter,
       }).lean();
 
       consume(shuffle(fallbackQuestions), allowedTotal - results.length);
