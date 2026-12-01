@@ -38,7 +38,8 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
     const randFn = ctx.random || Math.random;
 
     const seenIds = new Set<string>();
-    const seenTexts = new Set<string>(
+    const sessionSeenTexts = new Set<string>();
+    const recentTextSet = new Set<string>(
       recentExcludedTexts.map((t) => (t || '').trim().toLowerCase()).filter(Boolean)
     );
 
@@ -77,7 +78,7 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
           if (cardQuestion) {
             seenIds.add(cardQId);
             const normText = (cardQuestion.questionText || '').trim().toLowerCase();
-            if (normText) seenTexts.add(normText);
+            if (normText) sessionSeenTexts.add(normText);
 
             if (cardQuestion.type === 'THEORY') {
               remainingTheory = Math.max(0, remainingTheory - 1);
@@ -187,7 +188,7 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
 
       // 5. Fetch closest question from topic
       const combinedExcludedIds = Array.from(new Set([...recentExcludedIds, ...seenIds]));
-      const combinedExcludedTexts = Array.from(seenTexts);
+      const combinedExcludedTexts = Array.from(new Set([...recentTextSet, ...sessionSeenTexts]));
 
       let candidateQuestions = await questionRepository.findManyOptimalQuestions(
         selectedTopic.topicId,
@@ -211,34 +212,31 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
       }
 
       // Fallback: If topic exhausted with recent exclusions, retry without recent exclusions
-      if (candidateQuestions.length === 0 && recentExcludedIds.length > 0) {
+      if (candidateQuestions.length === 0 && (recentExcludedIds.length > 0 || recentTextSet.size > 0)) {
         candidateQuestions = await questionRepository.findManyOptimalQuestions(
           selectedTopic.topicId,
           targetElo,
           Array.from(seenIds),
           1,
           undefined,
-          Array.from(seenTexts)
+          Array.from(sessionSeenTexts)
         );
       }
 
-      // If this topic has zero eligible questions, relax rotation guard completely or break
+      // If this topic has zero eligible questions, iterate through other topics
       if (candidateQuestions.length === 0) {
         const otherTopicRatings = ratings.filter((r) => r.topicId !== selectedTopic.topicId);
-        if (otherTopicRatings.length === 0) {
-          // Entire course bank exhausted
-          break;
+        for (const fallbackTopic of otherTopicRatings) {
+          candidateQuestions = await questionRepository.findManyOptimalQuestions(
+            fallbackTopic.topicId,
+            targetElo,
+            Array.from(seenIds),
+            1,
+            undefined,
+            Array.from(sessionSeenTexts)
+          );
+          if (candidateQuestions.length > 0) break;
         }
-        // Force rotation to next topic
-        const fallbackTopic = adaptiveService.selectPriorityTopic(otherTopicRatings);
-        candidateQuestions = await questionRepository.findManyOptimalQuestions(
-          fallbackTopic.topicId,
-          targetElo,
-          Array.from(seenIds),
-          1,
-          undefined,
-          Array.from(seenTexts)
-        );
         if (candidateQuestions.length === 0) break;
       }
 
@@ -247,7 +245,7 @@ export class AdaptiveSelectionStrategy implements IQuestionSelectionStrategy {
       const norm = (q.questionText || '').trim().toLowerCase();
 
       seenIds.add(idStr);
-      if (norm) seenTexts.add(norm);
+      if (norm) sessionSeenTexts.add(norm);
 
       if (q.type === 'THEORY') {
         remainingTheory = Math.max(0, remainingTheory - 1);

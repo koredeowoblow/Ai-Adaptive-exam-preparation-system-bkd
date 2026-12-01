@@ -321,21 +321,30 @@ export class PracticeService {
       }
     }
 
+    const levelLabel = (student as any).level ?? '100L';
+    const levelConfig = getLevelConfig(levelLabel);
+
     // Check if active session exists for this student, course, AND mode
     let session = await practiceRepository.findActiveSession(studentId, data.courseId, resolvedMode);
 
     const requestedTotal = data.totalQuestions || 10;
     const questionType = data.questionType ?? 'MIXED';
+    const expectedTotal =
+      questionType === 'THEORY_ONLY'
+        ? Math.min(requestedTotal, levelConfig.totalCap, levelConfig.theoryCap)
+        : Math.min(requestedTotal, levelConfig.totalCap);
 
     if (session) {
       const now = Date.now();
       const startedAtMs = new Date(session.startedAt).getTime();
       const budgetMs = (session.timeBudget ? session.timeBudget + 180 : 3600) * 1000;
       const isExpired = (now - startedAtMs) > budgetMs;
-      const isUndersized = (session.totalQuestions < requestedTotal) && (session.questionsAnswered === 0);
-      const isTypeMismatched = questionType !== 'MIXED' && session.questionTypeMix !== questionType && (session.questionsAnswered === 0);
+      const isCountMismatched =
+        (session.totalQuestions !== expectedTotal || (session.questionsServed?.length || 0) < expectedTotal) &&
+        session.questionsAnswered === 0;
+      const isTypeMismatched = session.questionTypeMix !== questionType && session.questionsAnswered === 0;
 
-      if (isExpired || isUndersized || isTypeMismatched) {
+      if (isExpired || isCountMismatched || isTypeMismatched) {
         if (session.questionsAnswered === 0) {
           await practiceRepository.cancelSession(session._id.toString());
         } else {
@@ -348,10 +357,6 @@ export class PracticeService {
     let clampedMessage: string | undefined;
 
     if (!session) {
-      // Resolve the student's academic level and session caps
-      const levelLabel = (student as any).level ?? '100L';
-      const levelConfig = getLevelConfig(levelLabel);
-
       // Clamp total if the request exceeds the level's session cap
       let allowedTotal = Math.min(requestedTotal, levelConfig.totalCap);
       if (allowedTotal < requestedTotal) {
@@ -447,24 +452,11 @@ export class PracticeService {
         dueReviewCards = await reviewDeckService.getDueCards(studentId, data.courseId, 10);
       }
 
-      // Chunked adaptive practice: initial serving is a chunk (default 5, capped at allowedTotal).
-      // Mock and diagnostic sessions stay fixed batches.
-      const isAdaptivePractice = resolvedMode === 'quick';
-      const initialBatchSize = isAdaptivePractice
-        ? Math.min(allowedTotal, adaptiveConfig.chunkSize || 5)
-        : allowedTotal;
-
-      let initialObjectiveCount = objectiveCount;
-      let initialTheoryCount = theoryCount;
-      if (isAdaptivePractice) {
-        if (questionType === 'THEORY_ONLY') {
-          initialTheoryCount = initialBatchSize;
-          initialObjectiveCount = 0;
-        } else {
-          initialObjectiveCount = initialBatchSize;
-          initialTheoryCount = 0;
-        }
-      }
+      // Serve the full requested question count (clamped to level caps) and preserve the
+      // resolved MCQ/Theory mix so the session UI always loads the exact number selected.
+      const initialBatchSize = allowedTotal;
+      const initialObjectiveCount = objectiveCount;
+      const initialTheoryCount = theoryCount;
 
       const strategy = getStrategy(sessionStrategy);
       const selectionContext: QuestionSelectionContext = {
