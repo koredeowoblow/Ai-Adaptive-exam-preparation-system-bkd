@@ -21,11 +21,11 @@ const FULL_ADDER_SVG = `
     </filter>
   </defs>
 
-  <!-- Title & Frame -->
+  <!-- Title and Frame -->
   <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 1.1: 1-BIT FULL ADDER LOGIC GATE SCHEMATIC</text>
   <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
 
-  <!-- Input Lines & Labels -->
+  <!-- Input Lines and Labels -->
   <line x1="40" y1="90" x2="170" y2="90" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
   <circle cx="40" cy="90" r="5" fill="#38bdf8"/>
   <text x="30" y="95" fill="#38bdf8" font-size="16" font-weight="bold" text-anchor="end">A</text>
@@ -38,7 +38,7 @@ const FULL_ADDER_SVG = `
   <circle cx="40" cy="210" r="5" fill="#a78bfa"/>
   <text x="30" y="215" fill="#a78bfa" font-size="16" font-weight="bold" text-anchor="end">Cin</text>
 
-  <!-- Tap points for B & A into AND 1 -->
+  <!-- Tap points for B and A into AND 1 -->
   <circle cx="90" cy="90" r="4" fill="#38bdf8"/>
   <line x1="90" y1="90" x2="90" y2="260" stroke="#38bdf8" stroke-width="2"/>
   <line x1="90" y1="260" x2="170" y2="260" stroke="#38bdf8" stroke-width="2"/>
@@ -60,7 +60,7 @@ const FULL_ADDER_SVG = `
   <line x1="320" y1="110" x2="320" y2="165" stroke="#f43f5e" stroke-width="2"/>
   <line x1="320" y1="165" x2="390" y2="165" stroke="#f43f5e" stroke-width="2"/>
 
-  <!-- Tap Cin into AND 2 & XOR 2 -->
+  <!-- Tap Cin into AND 2 and XOR 2 -->
   <circle cx="350" cy="210" r="4" fill="#a78bfa"/>
   <line x1="350" y1="210" x2="350" y2="135" stroke="#a78bfa" stroke-width="2"/>
   <line x1="350" y1="135" x2="390" y2="135" stroke="#a78bfa" stroke-width="2"/>
@@ -277,10 +277,10 @@ const CPU_PIPELINE_SVG = `
 
   <!-- Forwarding Path Line -->
   <path d="M 512 200 L 512 245 L 372 245 L 372 200" fill="none" stroke="#ec4899" stroke-width="2.5" stroke-dasharray="3 3"/>
-  <text x="442" y="262" fill="#ec4899" font-size="12" font-weight="bold" text-anchor="middle">MEM -> EX Data Forwarding Bypass (RAW Hazard Mitigation)</text>
+  <text x="442" y="262" fill="#ec4899" font-size="12" font-weight="bold" text-anchor="middle">MEM → EX Data Forwarding Bypass (RAW Hazard Mitigation)</text>
 
   <path d="M 652 200 L 652 275 L 350 275 L 350 200" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3 3"/>
-  <text x="500" y="292" fill="#f59e0b" font-size="11" text-anchor="middle">WB -> EX Forwarding Path</text>
+  <text x="500" y="292" fill="#f59e0b" font-size="11" text-anchor="middle">WB → EX Forwarding Path</text>
 </svg>
 `;
 
@@ -450,7 +450,7 @@ const CIRCUIT_SCHEMATIC_SVG = `
 // 9. Economics & Market Equilibrium Supply-Demand Curves
 const SUPPLY_DEMAND_SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
-  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 9.1: MICROECONOMIC EQUILIBRIUM & DEADWEIGHT LOSS</text>
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 9.1: MICROECONOMIC EQUILIBRIUM &amp; DEADWEIGHT LOSS</text>
   <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
   <!-- Axes -->
   <line x1="120" y1="80" x2="120" y2="280" stroke="#f8fafc" stroke-width="2.5"/>
@@ -472,7 +472,7 @@ const SUPPLY_DEMAND_SVG = `
 // 10. Architectural Floor Plan & Structural Grid
 const FLOOR_PLAN_SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
-  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 10.1: ARCHITECTURAL SPATIAL PLAN & REINFORCED GRID</text>
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 10.1: ARCHITECTURAL SPATIAL PLAN &amp; REINFORCED GRID</text>
   <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
   <!-- External Foundation Boundary -->
   <rect x="140" y="80" width="460" height="220" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/>
@@ -507,7 +507,7 @@ const BOTANICAL_CELL_SVG = `
 // 12. Statistical Gaussian Normal Distribution & Hypothesis Testing
 const STATISTICAL_NORMAL_SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" style="background:#0f172a; border-radius:12px; font-family:system-ui, -apple-system, sans-serif;">
-  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 12.1: GAUSSIAN PROBABILITY DENSITY & CRITICAL ALPHA REGIONS</text>
+  <text x="370" y="32" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="1">FIGURE 12.1: GAUSSIAN PROBABILITY DENSITY &amp; CRITICAL ALPHA REGIONS</text>
   <rect x="20" y="45" width="700" height="295" rx="8" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
   <!-- Horizontal Axis -->
   <line x1="80" y1="280" x2="660" y2="280" stroke="#f8fafc" stroke-width="2"/>
