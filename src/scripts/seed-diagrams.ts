@@ -521,7 +521,25 @@ const STATISTICAL_NORMAL_SVG = `
 </svg>
 `;
 
-export const SeedDiagrams = {
+export const SeedDiagramSvgs = {
+  fullAdderCircuit: FULL_ADDER_SVG.trim(),
+  timingWaveform: TIMING_WAVEFORM_SVG.trim(),
+  relationalErd: RELATIONAL_ERD_SVG.trim(),
+  cpuPipeline: CPU_PIPELINE_SVG.trim(),
+  avlRotation: AVL_ROTATION_SVG.trim(),
+  dfaAutomaton: DFA_AUTOMATON_SVG.trim(),
+  chemicalProcessFlow: CHEMICAL_PROCESS_SVG.trim(),
+  circuitSchematic: CIRCUIT_SCHEMATIC_SVG.trim(),
+  economicSupplyDemand: SUPPLY_DEMAND_SVG.trim(),
+  architecturalFloorPlan: FLOOR_PLAN_SVG.trim(),
+  botanicalPlantCell: BOTANICAL_CELL_SVG.trim(),
+  statisticalNormalDist: STATISTICAL_NORMAL_SVG.trim(),
+} as const;
+
+export type SeedDiagramKey = keyof typeof SeedDiagramSvgs;
+
+/** Legacy base64 data URIs kept so migration scripts can replace inline blobs in MongoDB. */
+export const SeedDiagramDataUris: Record<SeedDiagramKey, string> = {
   fullAdderCircuit: toSvgDataUri(FULL_ADDER_SVG),
   timingWaveform: toSvgDataUri(TIMING_WAVEFORM_SVG),
   relationalErd: toSvgDataUri(RELATIONAL_ERD_SVG),
@@ -534,4 +552,20 @@ export const SeedDiagrams = {
   architecturalFloorPlan: toSvgDataUri(FLOOR_PLAN_SVG),
   botanicalPlantCell: toSvgDataUri(BOTANICAL_CELL_SVG),
   statisticalNormalDist: toSvgDataUri(STATISTICAL_NORMAL_SVG),
+};
+
+/** Lightweight endpoint URLs served via GET /api/v1/diagrams/:key.svg (~45 bytes vs ~4.5 KB per doc). */
+export const SeedDiagrams: Record<SeedDiagramKey, string> = {
+  fullAdderCircuit: '/api/v1/diagrams/fullAdderCircuit.svg',
+  timingWaveform: '/api/v1/diagrams/timingWaveform.svg',
+  relationalErd: '/api/v1/diagrams/relationalErd.svg',
+  cpuPipeline: '/api/v1/diagrams/cpuPipeline.svg',
+  avlRotation: '/api/v1/diagrams/avlRotation.svg',
+  dfaAutomaton: '/api/v1/diagrams/dfaAutomaton.svg',
+  chemicalProcessFlow: '/api/v1/diagrams/chemicalProcessFlow.svg',
+  circuitSchematic: '/api/v1/diagrams/circuitSchematic.svg',
+  economicSupplyDemand: '/api/v1/diagrams/economicSupplyDemand.svg',
+  architecturalFloorPlan: '/api/v1/diagrams/architecturalFloorPlan.svg',
+  botanicalPlantCell: '/api/v1/diagrams/botanicalPlantCell.svg',
+  statisticalNormalDist: '/api/v1/diagrams/statisticalNormalDist.svg',
 };

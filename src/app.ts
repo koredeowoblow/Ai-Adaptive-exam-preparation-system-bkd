@@ -6,6 +6,7 @@ import { errorHandler } from './middlewares/errorHandler';
 import { mongoSanitize } from './middlewares/mongoSanitize';
 import { sendResponse } from './utils/sendResponse';
 import { v1Routes } from './routes/v1';
+import { diagramRoutes } from './routes/v1/diagram.routes';
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger';
 
@@ -70,6 +71,9 @@ app.use((req, _res, next) => {
 
 // Sanitize against NoSQL injection ($ne, $where) and prototype pollution
 app.use(mongoSanitize);
+
+// Public immutable vector diagrams (mounted before /api no-store middleware)
+app.use('/api/v1/diagrams', diagramRoutes);
 
 // Prevent proxy and browser caching of authenticated API data
 app.use('/api', (_req, res, next) => {

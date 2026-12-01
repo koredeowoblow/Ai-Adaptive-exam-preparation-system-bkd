@@ -9,6 +9,14 @@ const QuestionOptionSchema = new Schema(
   { _id: false }
 );
 
+const RubricItemSchema = new Schema(
+  {
+    point: { type: String, required: true },
+    weight: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
 const QuestionSubPartSchema = new Schema(
   {
     id: { type: String, required: true },
@@ -17,12 +25,7 @@ const QuestionSubPartSchema = new Schema(
     maxMarks: { type: Number, default: 1 },
     modelAnswer: { type: String, required: true, trim: true },
     rubric: {
-      type: [
-        {
-          point: { type: String, required: true },
-          weight: { type: Number, required: true },
-        },
-      ],
+      type: [RubricItemSchema],
       required: true,
       validate: [
         (val: any[]) => Array.isArray(val) && val.length > 0,
@@ -96,10 +99,7 @@ const QuestionSchema = new Schema<IQuestionDocument>(
       },
     },
     rubric: {
-      type: [{
-        point: { type: String, required: true },
-        weight: { type: Number, required: true },
-      }],
+      type: [RubricItemSchema],
       required: function(this: IQuestionDocument) {
         return this.type === 'THEORY' && !this.hasSubParts && (!this.subParts || this.subParts.length === 0);
       },

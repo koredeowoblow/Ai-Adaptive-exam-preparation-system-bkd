@@ -259,7 +259,7 @@ export async function seedCatalog() {
         }
       }
 
-      const TARGET_MCQ_PER_TOPIC = 50; // 250 Objective per 5-topic course
+      const TARGET_MCQ_PER_TOPIC = 40; // 200 Objective per 5-topic course
       const TARGET_THEORY_PER_TOPIC = 40; // 200 Theory per 5-topic course
 
       // Top up any topic whose Objective (< 50) or Theory (< 40) count is below target
@@ -337,8 +337,8 @@ export async function seedCatalog() {
       }
 
       if (deptQuestionsPayload.length > 0) {
-        // Insert in compact batches of 500 (~350 KB BSON for text items) with transient retry
-        const BATCH_SIZE = 500;
+        // Insert in compact batches of 800 (~680 KB BSON for concise items) with transient retry
+        const BATCH_SIZE = 800;
         for (let offset = 0; offset < deptQuestionsPayload.length; offset += BATCH_SIZE) {
           const batch = deptQuestionsPayload.slice(offset, offset + BATCH_SIZE);
           let attempt = 0;

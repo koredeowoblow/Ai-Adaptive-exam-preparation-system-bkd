@@ -26,93 +26,45 @@ export const DIAGRAM_POOL = [
  * 12 Cognitive analytical question perspectives for university examination benchmarking
  */
 const QUESTION_PERSPECTIVES = [
-  {
-    theme: "Core Principles & Governing Laws",
-    qPrefix: "What primary theoretical principle establishes the fundamental behavior of",
-    expFocus: "Foundational laws and governing axioms establish predictable systemic behavior."
-  },
-  {
-    theme: "Mathematical Formulation & Quantitative Bounds",
-    qPrefix: "In quantitative modeling, which governing formulation determines",
-    expFocus: "Precise mathematical derivations define asymptotic time, space, or thermodynamic limits."
-  },
-  {
-    theme: "Architectural Topography & Interconnects",
-    qPrefix: "Regarding structural architecture, how do coordinated subcomponents interface within",
-    expFocus: "Modular decoupling and clean interface contracts ensure low latency and high cohesion."
-  },
-  {
-    theme: "Comparative Paradigm Analysis",
-    qPrefix: "When contrasting standard contemporary techniques with classical approaches, what advantage distinguishes",
-    expFocus: "Rigorous trade-off analysis between throughput, resource overhead, and failure resilience."
-  },
-  {
-    theme: "Diagnostic Telemetry & Anomaly Isolation",
-    qPrefix: "When observing operational anomalies or metric deviations, what diagnostic indicator isolates failures in",
-    expFocus: "Root-cause telemetry and telemetry logging facilitate rapid MTTR and isolation."
-  },
-  {
-    theme: "Boundary Stress & Invariant Assertions",
-    qPrefix: "Under boundary stress or extreme operational conditions, what invariant assertion maintains integrity in",
-    expFocus: "Defensive invariants and transactional rollbacks prevent cascading corruptions."
-  },
-  {
-    theme: "Industrial Synthesis & Production Scaling",
-    qPrefix: "In industrial and enterprise deployment, what implementation strategy is standard for scaling",
-    expFocus: "Enterprise scaling requires fault-tolerant failovers, load balancing, and statutory audits."
-  },
-  {
-    theme: "Regulatory Compliance & Code Standards",
-    qPrefix: "According to established national and international regulatory standards, what statutory rule governs",
-    expFocus: "Standardization bodies specify safety, ethical, and audit requirements across engineering domains."
-  },
-  {
-    theme: "Dynamic Optimization & Resource Efficiency",
-    qPrefix: "To optimize latency while minimizing resource consumption, what engineering refactoring improves",
-    expFocus: "Eliminating structural bottlenecks via targeted caching or pipelining boosts throughput."
-  },
-  {
-    theme: "Failure Modes & Graceful Degradation",
-    qPrefix: "If a catastrophic dependency failure occurs, what defensive strategy ensures continuity in",
-    expFocus: "Circuit breakers, bulkhead isolation, and graceful degradation prevent total blackout."
-  },
-  {
-    theme: "Empirical Validation & Experimental Verification",
-    qPrefix: "What empirical testing methodology provides rigorous statistical validation when evaluating",
-    expFocus: "Empirical hypotheses require controlled benchmarks and reproducible confidence intervals."
-  },
-  {
-    theme: "Security Hardening & Threat Mitigation",
-    qPrefix: "From a security and integrity standpoint, what mitigation scheme neutralizes vulnerabilities in",
-    expFocus: "Defense-in-depth, cryptographic verification, and least privilege enforce perimeter security."
-  }
+  { theme: "Core governing laws", qPrefix: "Which principle governs", expFocus: "Governing laws establish predictable system behavior." },
+  { theme: "Quantitative bounds", qPrefix: "Which formula determines", expFocus: "Quantitative bounds define exact system limits." },
+  { theme: "Modular architecture", qPrefix: "How do components interface in", expFocus: "Modular decoupling ensures low latency and cohesion." },
+  { theme: "Paradigm trade-offs", qPrefix: "What advantage distinguishes modern", expFocus: "Trade-offs balance throughput, cost, and resilience." },
+  { theme: "Anomaly diagnostics", qPrefix: "Which indicator isolates faults in", expFocus: "Telemetry pinpoints root causes for rapid recovery." },
+  { theme: "Boundary invariants", qPrefix: "What invariant preserves safety in", expFocus: "Defensive invariants prevent cascading failures." },
+  { theme: "Production scaling", qPrefix: "What strategy scales industrial", expFocus: "Scaling uses failover, balancing, and monitoring." },
+  { theme: "Code compliance", qPrefix: "Which statutory standard governs", expFocus: "Standards enforce safety, ethics, and auditability." },
+  { theme: "Latency optimization", qPrefix: "What optimization reduces overhead in", expFocus: "Caching and pipelining eliminate bottlenecks." },
+  { theme: "Graceful degradation", qPrefix: "What safeguards continuity in", expFocus: "Isolation and circuit breakers stop blackouts." },
+  { theme: "Empirical validation", qPrefix: "Which test method validates", expFocus: "Controlled benchmarks verify statistical confidence." },
+  { theme: "Security hardening", qPrefix: "What control mitigates threats in", expFocus: "Least privilege and cryptography protect integrity." }
 ];
 
 const ASSESSMENT_CONTEXTS = [
-  "during nominal system operation",
-  "under peak throughput and concurrency constraints",
-  "during boundary stress testing and fault recovery",
-  "for regulatory compliance and quality assurance audits",
-  "when refactoring legacy architecture for production scale"
+  "in nominal operation",
+  "under peak load",
+  "during fault recovery",
+  "for compliance audits",
+  "at production scale"
 ];
 
 const THEORY_ANGLES = [
-  "Practical Industrial Synthesis & Architectural Trade-offs",
-  "Comparative Paradigm Evaluation (Classical vs. Modern)",
-  "Mathematical Modeling & Asymptotic Constraint Analysis",
-  "Root-Cause Failure Diagnostics & Fault Isolation",
-  "Experimental Validation & Empirical Hypothesis Testing",
-  "Regulatory Compliance, Safety Standards & Governance",
-  "Performance Optimization & Bottleneck Elimination",
-  "Security Hardening, Data Integrity & Threat Mitigation"
+  "Industrial Synthesis",
+  "Paradigm Comparison",
+  "Quantitative Modeling",
+  "Failure Diagnostics",
+  "Empirical Validation",
+  "Compliance & Standards",
+  "Performance Optimization",
+  "Security Hardening"
 ];
 
 const THEORY_CONTEXTS = [
-  "in enterprise production environments",
-  "under high-load or extreme boundary operating regimes",
-  "for long-term maintainability and lifecycle cost reduction",
-  "when integrating automated telemetry and verification loops",
-  "across mission-critical Nigerian industrial deployments"
+  "in enterprise systems",
+  "under boundary stress",
+  "for lifecycle efficiency",
+  "with automated telemetry",
+  "in industrial practice"
 ];
 
 /**
@@ -139,14 +91,15 @@ function generateQuestionsForTopic(
   const existingTheory = relevantExisting.filter((eq) => eq.type === 'THEORY' || eq.hasSubParts || !eq.a);
 
   for (const eq of existingMcqs) {
-    if (questions.length < 50) {
+    if (questions.length < 40) {
       questions.push(eq);
     }
   }
 
-  // 2. Generate Multiple Choice Questions up to 50 MCQs per topic (250 Objective per course)
-  const targetMcqCount = 50;
+  // 2. Generate Multiple Choice Questions up to 40 MCQs per topic (200 Objective per course)
+  const targetMcqCount = 40;
   let mcqIdx = questions.length;
+  const shortTopic = topicTitle.length > 36 ? topicTitle.slice(0, 36).replace(/\s+\S*$/, '') : topicTitle;
 
   while (mcqIdx < targetMcqCount) {
     const perspectiveIdx = mcqIdx % QUESTION_PERSPECTIVES.length;
@@ -155,14 +108,14 @@ function generateQuestionsForTopic(
     const contextPhrase = ASSESSMENT_CONTEXTS[contextIdx];
     const eloRating = 1000 + Math.floor((mcqIdx / targetMcqCount) * 780) + (mcqIdx % 20);
 
-    // First 4 MCQs per topic include embedded vector schematic diagrams
+    // First 4 MCQs per topic include lightweight SVG schematic endpoint URLs
     const isDiagramMcq = mcqIdx < 4;
     const diagram = (mcqIdx % 2 === 0) ? primaryDiagram : secondaryDiagram;
 
-    const correctConcept = `${topicTitle}: Verified ${perspective.theme.toLowerCase()} ${contextPhrase}`;
-    const distractor1 = `Heuristic approximation omitting formal verification for ${topicTitle}`;
-    const distractor2 = `Legacy static approach prone to unbounded latency and high variance`;
-    const distractor3 = `Uncalibrated override violating boundary invariants under dynamic load`;
+    const correctConcept = `Verified ${perspective.theme} (${contextPhrase})`;
+    const distractor1 = `Unverified shortcut for ${shortTopic}`;
+    const distractor2 = `Static rule ignoring variance`;
+    const distractor3 = `Uncalibrated manual override`;
 
     const rawOptions = [
       { text: correctConcept, isCorrect: true },
@@ -183,8 +136,8 @@ function generateQuestionsForTopic(
     const correctLetter = ["A", "B", "C", "D"][shuffled.findIndex(o => o.isCorrect)] as "A" | "B" | "C" | "D";
 
     const promptText = isDiagramMcq
-      ? `[${course.code} - ${topicTitle}] Schematic Check #${mcqIdx + 1} (${diagram.caption.split(':')[0]}): Which ${perspective.theme.toLowerCase()} rule applies to "${topicTitle}" ${contextPhrase}?`
-      : `[${course.code} - ${topicTitle}] ${perspective.qPrefix} the core behavior of "${topicTitle}" in ${course.title}, specifically ${contextPhrase}?`;
+      ? `[${course.code}] Schematic #${mcqIdx + 1}: ${perspective.qPrefix} ${shortTopic} ${contextPhrase}?`
+      : `[${course.code}] ${perspective.qPrefix} ${shortTopic} ${contextPhrase}?`;
 
     const questionItem: any = {
       q: promptText,
@@ -194,7 +147,7 @@ function generateQuestionsForTopic(
       d: shuffled[3].text,
       ans: correctLetter,
       type: "MULTIPLE_CHOICE",
-      exp: `Standard curriculum analysis for ${topicTitle}: ${perspective.expFocus} In professional practice, applying this ${contextPhrase} provides verified reliability.`,
+      exp: perspective.expFocus,
       eloRating
     };
 
@@ -344,15 +297,14 @@ function generateQuestionsForTopic(
     const angle = THEORY_ANGLES[thIdx % THEORY_ANGLES.length];
     const ctxPhrase = THEORY_CONTEXTS[Math.floor(thIdx / THEORY_ANGLES.length) % THEORY_CONTEXTS.length];
     theoryQuestions.push({
-      q: `[Theory ${angle} #${thIdx + 1} - ${course.code}] Critically analyze "${topicTitle}" in ${course.title} with focus on ${angle.toLowerCase()} ${ctxPhrase}.`,
-      exp: `Structured evaluation of ${topicTitle} emphasizing ${angle.toLowerCase()} ${ctxPhrase}.`,
+      q: `[Theory ${angle} #${thIdx + 1} - ${course.code}] Analyze ${topicTitle} ${ctxPhrase}.`,
+      exp: `${angle} analysis of ${shortTopic} ${ctxPhrase}.`,
       type: "THEORY",
       hasSubParts: false,
-      modelAnswer: `Comprehensive evaluation (${angle}): Effective implementation of "${topicTitle}" ${ctxPhrase} requires balancing system constraints, quantitative tolerances, formal validation protocols, and established industry standards.`,
+      modelAnswer: `Apply ${shortTopic} principles (${angle.toLowerCase()}) while balancing constraints, tolerances, and standards ${ctxPhrase}.`,
       rubric: [
-        { point: `Clear theoretical grounding in ${topicTitle} principles`, weight: 0.35 },
-        { point: `Rigorous analysis of ${angle.toLowerCase()}`, weight: 0.35 },
-        { point: `Practical recommendations justified ${ctxPhrase}`, weight: 0.30 }
+        { point: `Core ${shortTopic} principles`, weight: 0.5 },
+        { point: `${angle} & validation`, weight: 0.5 }
       ],
       eloRating: 1250 + ((thIdx * 17) % 550) + (topicIndex * 15)
     } as any);
@@ -365,8 +317,8 @@ function generateQuestionsForTopic(
 }
 
 /**
- * Generates 450 unique questions for any course across its 5 curriculum topics
- * (50 MCQs + 40 Theory per topic = 250 Objective + 200 Theory per course).
+ * Generates 400 unique questions for any course across its 5 curriculum topics
+ * (40 MCQs + 40 Theory per topic = 200 Objective + 200 Theory per course).
  */
 export function generateCourseQuestions(
   course: SeedCourse,
